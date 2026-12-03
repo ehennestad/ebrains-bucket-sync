@@ -4,6 +4,7 @@ import os
 import sys
 from pathlib import Path
 
+import click
 import jsonschema
 import pytest
 from click.testing import CliRunner
@@ -194,6 +195,72 @@ def test_push_combines_exclude_and_exclude_from(runner, folder, fake_storage, tm
 
     assert result.exit_code == 0, result.output
     assert fake_storage.uploaded == [("b", "a.txt")]
+
+
+def test_the_arguments_of_the_command_line_are_not_expanded(monkeypatch):
+    """On Windows, click expands the arguments it reads from the command line unless told not to."""
+    received = {}
+    monkeypatch.setattr(
+        click.Group, "main", lambda self, *args, **keywords: received.update(keywords)
+    )
+
+    cli.main()
+
+    assert received["windows_expand_args"] is False
+
+
+def test_an_exclude_pattern_is_not_matched_against_the_current_folder(
+    folder, fake_storage, tmp_path_factory, monkeypatch, capsys
+):
+    """Run as the console script runs the command, with the arguments read from sys.argv.
+
+    Where click expands the arguments, it replaces the pattern by the name
+    of the one file of the current folder that matches it.
+    """
+    write(folder, "a.txt", b"aaa")
+    write(folder, "data.tmp", b"ttt")
+    current_folder = tmp_path_factory.mktemp("current")
+    write(current_folder, "stray.tmp")
+    monkeypatch.chdir(current_folder)
+    arguments = ["push", str(folder), "b", "--exclude", "*.tmp", "--dry-run"]
+    monkeypatch.setattr(sys, "argv", ["ebrains-bucket-sync", *arguments])
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == 0
+    output = capsys.readouterr().out
+    assert "[dry-run] Upload a.txt (new)" in output
+    assert "data.tmp" not in output
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    """A home folder of the test, which a leading "~" stands for on every system."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    return tmp_path
+
+
+def test_a_leading_tilde_of_a_folder_is_the_home_folder_on_windows(runner, home, monkeypatch):
+    """Windows PowerShell 5.1 and cmd pass the "~" to the command as it is typed."""
+    monkeypatch.setattr(cli, "IS_WINDOWS", True)
+    (home / "buckets").mkdir()
+
+    result = runner.invoke(cli.main, ["buckets", "root", "~/buckets"])
+
+    assert result.exit_code == 0, result.output
+    assert runner.invoke(cli.main, ["buckets", "root"]).output == f"{home / 'buckets'}\n"
+
+
+def test_a_leading_tilde_of_a_folder_is_left_to_the_shell_elsewhere(runner, home, monkeypatch):
+    monkeypatch.setattr(cli, "IS_WINDOWS", False)
+    (home / "buckets").mkdir()
+
+    result = runner.invoke(cli.main, ["buckets", "root", "~/buckets"])
+
+    assert result.exit_code == 2
+    assert "'~/buckets' does not exist" in result.output
 
 
 def test_push_refuses_an_exclude_file_that_re_includes(runner, folder, fake_storage, tmp_path):

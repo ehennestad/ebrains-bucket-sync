@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import os
 import sys
 import threading
 import warnings
@@ -37,6 +38,8 @@ from .virtual_bucket import VirtualBucketError
 EXIT_INCOMPLETE = 1
 EXIT_REFUSED = 2
 
+IS_WINDOWS = os.name == "nt"
+
 
 def make_authenticator() -> DeviceFlowAuthenticator:
     return DeviceFlowAuthenticator()
@@ -46,7 +49,38 @@ def make_storage() -> BucketStorage:
     return EbrainsDriveStorage(make_authenticator())
 
 
-@click.group()
+class TypedArgumentsGroup(click.Group):
+    """A group whose commands get the arguments of the command line as they are typed.
+
+    On Windows, click by default changes the arguments it reads from the
+    command line the way a POSIX shell does before it starts a program: it
+    expands a leading "~" and environment variables, and replaces an
+    argument with a wildcard by the files of the current folder that match
+    it. An exclude pattern such as "*.tmp" names files of the synced
+    folder, so it must reach its command unchanged. LocalPath expands the
+    "~" of the arguments that name a folder or file of the computer.
+    """
+
+    def main(self, *args: Any, **kwargs: Any) -> Any:
+        kwargs.setdefault("windows_expand_args", False)
+        return super().main(*args, **kwargs)
+
+
+class LocalPath(click.Path):
+    """A folder or file of the computer, in which a leading "~" is the home folder on Windows.
+
+    A POSIX shell and PowerShell 7 replace an unquoted leading "~" before
+    they start the command. Windows PowerShell 5.1 and cmd pass it on as
+    it is typed.
+    """
+
+    def convert(self, value: Any, param: click.Parameter | None, ctx: click.Context | None) -> Any:
+        if IS_WINDOWS and isinstance(value, str):
+            value = os.path.expanduser(value)
+        return super().convert(value, param, ctx)
+
+
+@click.group(cls=TypedArgumentsGroup)
 @click.version_option(package_name="ebrains-bucket-sync")
 def main() -> None:
     """Sync local folders with EBRAINS Data Proxy buckets."""
@@ -125,7 +159,7 @@ def sync_options(direction: str) -> Callable[[Callable[..., Any]], Callable[...,
         click.option(
             "--exclude-from",
             multiple=True,
-            type=click.Path(exists=True, dir_okay=False, path_type=Path),
+            type=LocalPath(exists=True, dir_okay=False, path_type=Path),
             metavar="FILE",
             help="File of exclude patterns, one per line, in the layout of a .gitignore file. "
             "May be repeated.",
@@ -151,7 +185,7 @@ def sync_options(direction: str) -> Callable[[Callable[..., Any]], Callable[...,
         ),
         click.option(
             "--plan-file",
-            type=click.Path(dir_okay=False, path_type=Path),
+            type=LocalPath(dir_okay=False, path_type=Path),
             help="Write the plan and the outcome as JSON to this file.",
         ),
         click.option("--quiet", is_flag=True, help="Print only failures."),
@@ -166,7 +200,7 @@ def sync_options(direction: str) -> Callable[[Callable[..., Any]], Callable[...,
 
 
 @main.command()
-@click.argument("local_folder", type=click.Path(exists=True, file_okay=False, path_type=Path))
+@click.argument("local_folder", type=LocalPath(exists=True, file_okay=False, path_type=Path))
 @click.argument("bucket")
 @sync_options("to_bucket")
 def push(
@@ -212,7 +246,7 @@ def push(
 
 @main.command()
 @click.argument("bucket")
-@click.argument("local_folder", type=click.Path(file_okay=False, path_type=Path))
+@click.argument("local_folder", type=LocalPath(file_okay=False, path_type=Path))
 @sync_options("from_bucket")
 def pull(
     bucket: str,
@@ -323,7 +357,7 @@ def _run_sync(
 
 
 @main.command()
-@click.argument("folder", required=False, type=click.Path(file_okay=False, path_type=Path))
+@click.argument("folder", required=False, type=LocalPath(file_okay=False, path_type=Path))
 @click.option(
     "--bucket",
     help="Name of the bucket. Needed for a folder that is not a virtual bucket yet; for one "
@@ -338,7 +372,7 @@ def _run_sync(
 )
 @click.option(
     "--page",
-    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    type=LocalPath(exists=True, dir_okay=False, path_type=Path),
     envvar=ENV_PAGE,
     help="The virtualBucketBrowser.html page to show. Default: the copy in this package.",
 )
@@ -403,21 +437,21 @@ def buckets_label(bucket: str, label: str | None) -> None:
 
 
 @buckets.command("pin")
-@click.argument("folder", type=click.Path(path_type=Path))
+@click.argument("folder", type=LocalPath(path_type=Path))
 def buckets_pin(folder: Path) -> None:
     """Pin the virtual bucket in FOLDER to the top of the list."""
     _set_pinned(folder, True)
 
 
 @buckets.command("unpin")
-@click.argument("folder", type=click.Path(path_type=Path))
+@click.argument("folder", type=LocalPath(path_type=Path))
 def buckets_unpin(folder: Path) -> None:
     """Unpin the virtual bucket in FOLDER."""
     _set_pinned(folder, False)
 
 
 @buckets.command("forget")
-@click.argument("folder", type=click.Path(path_type=Path))
+@click.argument("folder", type=LocalPath(path_type=Path))
 def buckets_forget(folder: Path) -> None:
     """Remove FOLDER from the list. The folder itself is left as it is.
 
@@ -436,7 +470,7 @@ def buckets_forget(folder: Path) -> None:
 
 @buckets.command("root")
 @click.argument(
-    "folder", required=False, type=click.Path(exists=True, file_okay=False, path_type=Path)
+    "folder", required=False, type=LocalPath(exists=True, file_okay=False, path_type=Path)
 )
 @click.option("--clear", is_flag=True, help="Remove the root folder.")
 def buckets_root(folder: Path | None, clear: bool) -> None:
