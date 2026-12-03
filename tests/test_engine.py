@@ -4,8 +4,10 @@ import sys
 import time
 
 import pytest
+from ebrains_drive.exceptions import ClientHttpError, TokenExpired, Unauthorized
 
 import ebrains_bucket_sync.local as local_module
+from ebrains_bucket_sync.auth import AuthError
 from ebrains_bucket_sync.engine import (
     DOWNLOAD_PART_SUFFIX,
     LocalFileChanged,
@@ -13,12 +15,13 @@ from ebrains_bucket_sync.engine import (
     SyncEvent,
     SyncRefused,
     download_object,
+    sync_from_bucket,
     sync_to_bucket,
 )
 from ebrains_bucket_sync.local import local_file_entry
 from ebrains_bucket_sync.model import SyncOptions, SyncWarning
 
-from .conftest import FakeStorage, utc, write
+from .conftest import CountingStorage, FakeStorage, utc, write
 
 NO_WAIT = {"sleep": lambda seconds: None}
 
@@ -103,7 +106,7 @@ def test_dry_run_shows_a_refusal_instead_of_stopping(folder, storage: FakeStorag
 
     assert results[0].status == "skipped"
     assert "would delete all 1 file(s)" in results[0].message
-    assert events[0].kind == "planned" and "would delete all" in events[0].message
+    assert events[-1].kind == "planned" and "would delete all" in events[-1].message
     assert storage.deleted == []
 
 
@@ -419,6 +422,7 @@ def test_reports_events_in_order(folder, storage: FakeStorage):
     )
 
     assert [(e.kind, e.path, e.index, e.total) for e in events] == [
+        ("listing", "", 0, 0),
         ("planned", "", 0, 0),
         ("upload", "a.txt", 1, 2),
         ("uploaded", "a.txt", 1, 2),
@@ -428,7 +432,7 @@ def test_reports_events_in_order(folder, storage: FakeStorage):
         ("deleted", "extra.txt", 1, 1),
         ("finished", "", 0, 0),
     ]
-    assert len(events[0].results) == 3
+    assert len(events[1].results) == 3
     assert all(r.status == "done" for r in events[-1].results)
 
 
@@ -607,3 +611,122 @@ def test_download_object_without_a_known_size_or_time_keeps_the_time_of_the_down
 
     assert target.read_bytes() == b"xyz"
     assert target.stat().st_mtime >= before
+
+
+@pytest.fixture(params=["to_bucket", "from_bucket"])
+def sync(request, folder):
+    """A dry run of bucket "b" in each direction, called with the storage, on_event and prefix."""
+
+    def run(storage, on_event, prefix=""):
+        options = SyncOptions(prefix=prefix, dry_run=True)
+        if request.param == "to_bucket":
+            sync_to_bucket(folder, "b", storage, options, on_event=on_event)
+        else:
+            sync_from_bucket("b", folder, storage, options, on_event=on_event)
+
+    return run
+
+
+def listing_events(events):
+    """The (index, total) of the listing events, which must all come before the plan."""
+    kinds = [event.kind for event in events]
+    assert kinds == ["listing"] * (len(kinds) - 1) + ["planned"]
+    return [(event.index, event.total) for event in events[:-1]]
+
+
+def test_reports_the_listing_before_the_plan(sync):
+    storage = CountingStorage()
+    for name in ("a.txt", "results/b.txt", "results/c.txt"):
+        storage.put("b", name, b"x")
+
+    whole_bucket, folder_of_bucket = [], []
+    sync(storage, whole_bucket.append)
+    sync(storage, folder_of_bucket.append, prefix="results")
+
+    # The last object is counted once, although the storage reports it
+    # again at the end of the listing
+    assert listing_events(whole_bucket) == [(0, 0), (1, 3), (2, 3), (3, 3)]
+    assert listing_events(folder_of_bucket) == [(0, 0), (1, 3), (2, 3)]
+
+
+def test_reports_the_listing_before_the_first_request(sync, monkeypatch):
+    storage = CountingStorage()
+    events = []
+    kinds_at_count = []
+
+    def count(bucket):
+        kinds_at_count.extend(event.kind for event in events)
+        return 0
+
+    monkeypatch.setattr(storage, "object_count", count)
+
+    sync(storage, events.append)
+
+    assert kinds_at_count == ["listing"]
+    assert listing_events(events) == [(0, 0)]
+
+
+def test_reports_the_start_of_a_listing_without_progress(sync, storage: FakeStorage):
+    storage.put("b", "a.txt", b"a")
+    events = []
+
+    sync(storage, events.append)
+
+    assert listing_events(events) == [(0, 0)]
+
+
+def test_an_object_count_that_fails_does_not_stop_the_sync(sync, monkeypatch):
+    storage = CountingStorage()
+    storage.put("b", "a.txt", b"a")
+    events = []
+
+    def refuse(bucket):
+        raise ClientHttpError(403, "Expected (200,), but got 403")
+
+    monkeypatch.setattr(storage, "object_count", refuse)
+
+    sync(storage, events.append)
+
+    assert listing_events(events) == [(0, 0), (1, 0)]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [AuthError("The login was refused."), Unauthorized("Invalid token"), TokenExpired()],
+    ids=["login", "unauthorized", "token_expired"],
+)
+def test_a_login_or_token_refused_at_the_object_count_stops_the_sync(sync, monkeypatch, error):
+    storage = CountingStorage()
+
+    def refuse(bucket):
+        raise error
+
+    monkeypatch.setattr(storage, "object_count", refuse)
+
+    with pytest.raises(type(error)):
+        sync(storage, lambda event: None)
+    assert storage.listings == []
+
+
+def test_reports_a_listing_that_starts_again(sync):
+    storage = CountingStorage()
+    for name in ("a.txt", "b.txt", "c.txt"):
+        storage.put("b", name, b"x")
+    storage.restart_after = 2
+    events = []
+
+    sync(storage, events.append)
+
+    assert listing_events(events) == [(0, 0), (1, 3), (2, 3), (0, 0), (1, 3), (2, 3), (3, 3)]
+
+
+def test_does_not_count_the_objects_without_a_handler(sync, monkeypatch):
+    storage = CountingStorage()
+    storage.put("b", "a.txt", b"a")
+    counted = []
+    monkeypatch.setattr(storage, "object_count", counted.append)
+
+    sync(storage, None)
+
+    assert counted == []
+    assert storage.listings == [("b", "")]

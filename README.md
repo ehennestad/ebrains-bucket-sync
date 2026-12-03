@@ -43,6 +43,8 @@ ebrains-bucket-sync push my-dataset my-bucket --exclude-from dataset.ignore
 
 `--plan-file plan.json` writes the plan and the outcome as JSON. `--workers N` transfers N files at the same time, 4 by default, and `--quiet` prints only failures.
 
+While the bucket is listed, the number of objects listed so far is printed to the error stream every 1,000 objects and at the end. `--quiet` leaves this out. The plan and the outcome go to standard output.
+
 An upload that fails does not stop the sync. The other files are uploaded, nothing is deleted, the command exits with status 1, and running it again retries the failed files. A sync that stops before changing anything, because the planned deletions look like a mistake or the folder stands for another bucket, exits with status 2.
 
 ### Pull

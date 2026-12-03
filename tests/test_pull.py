@@ -202,7 +202,7 @@ def test_dry_run_shows_a_refusal_instead_of_stopping(folder, storage):
 
     assert statuses(results) == {"a.txt": ("delete", "extraneous", "skipped")}
     assert "would delete all 1 file(s)" in results[0].message
-    assert events[0].kind == "planned" and "would delete all" in events[0].message
+    assert events[-1].kind == "planned" and "would delete all" in events[-1].message
 
 
 def test_stops_before_more_deletions_than_allowed(folder, storage):
@@ -432,6 +432,7 @@ def test_reports_events_in_order(folder, storage):
     )
 
     assert [(e.kind, e.path, e.index, e.total) for e in events] == [
+        ("listing", "", 0, 0),
         ("planned", "", 0, 0),
         ("download", "a.txt", 1, 2),
         ("downloaded", "a.txt", 1, 2),

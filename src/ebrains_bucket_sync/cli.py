@@ -509,7 +509,9 @@ class ConsolePrinter:
         self._is_push = direction == "to_bucket"
         self._copy_action = "upload" if self._is_push else "download"
         self._lock = threading.Lock()
+        self._has_listing_started = False
         prefix = normalize_prefix(options.prefix)
+        self._has_prefix = bool(prefix)
         self._where = f'bucket "{bucket}"' + (f', folder "{prefix}"' if prefix else "")
 
     def __call__(self, event: SyncEvent) -> None:
@@ -519,6 +521,24 @@ class ConsolePrinter:
     def _say(self, message: str) -> None:
         if not self._quiet:
             click.echo(message)
+
+    def _on_listing(self, event: SyncEvent) -> None:
+        # On the error stream, so that standard output holds the plan and
+        # the outcome alone where it is redirected to a file
+        if self._quiet:
+            return
+        if event.index == 0 and self._has_listing_started:
+            message = "The listing started again from the first object."
+        elif event.index == 0:
+            message = f"Listing {self._where}."
+            self._has_listing_started = True
+        elif not event.total:
+            message = f"{event.index:,} listed so far."
+        elif self._has_prefix:
+            message = f"{event.index:,} listed so far. The bucket holds about {event.total:,}."
+        else:
+            message = f"Listed {event.index:,} of about {event.total:,} objects."
+        click.echo(message, err=True)
 
     def _on_planned(self, event: SyncEvent) -> None:
         self.results = list(event.results)

@@ -107,8 +107,10 @@ class ListingProgressStorage(Protocol):
         """Every object whose name starts with prefix.
 
         on_progress is called with the number of objects listed so far, at
-        intervals during the listing and once at its end. It may raise to
-        stop the listing.
+        intervals during the listing and once at its end. A storage that
+        lists from the first object again, as one whose token expires
+        during the listing may, counts from the first object again. It may
+        raise to stop the listing.
         """
         ...
 

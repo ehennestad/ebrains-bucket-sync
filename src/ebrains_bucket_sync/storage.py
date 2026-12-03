@@ -209,7 +209,9 @@ class EbrainsDriveStorage:
 
         on_progress, if given, is called with the number of objects listed
         so far every LISTING_PROGRESS_STEP objects and once at the end, as
-        model.ListingProgressStorage describes.
+        model.ListingProgressStorage describes. A listing refused for its
+        token is made again from the first object with a fresh token, and
+        counted from the first object again.
         """
 
         def operation(client: Any) -> list[RemoteObject]:

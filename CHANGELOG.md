@@ -2,6 +2,12 @@
 
 The notable changes of each release. The GitHub release of a version carries the same text.
 
+## Unreleased
+
+### Added
+
+- `push` and `pull` print to the error stream that the bucket is being listed, and the number of objects listed so far every 1,000 objects and at the end. `--quiet` leaves these lines out. `sync_to_bucket` and `sync_from_bucket` emit a `listing` event for them, before `planned` (https://github.com/ehennestad/ebrains-bucket-sync/issues/48).
+
 ## 0.2.0 (2026-11-03)
 
 `ebrains-bucket-sync` now syncs in both directions and understands virtual buckets: `pull` makes a local folder match a bucket, `browse` opens a folder that stands for a bucket in a window and fetches files one by one, and `push` leaves the placeholders of such a folder alone. The contract in `spec/README.md` describes virtual buckets, and the EBRAINS MATLAB toolbox 0.12.0 follows the same contract, so a folder made with one tool can be synced or browsed with the other. Existing `push` commands keep working; the exclude patterns `**` and a leading `/` now have their `.gitignore` meaning, listed under **Changed**.
