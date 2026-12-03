@@ -43,11 +43,12 @@ def test_other_platforms_fall_back_to_dot_config_when_xdg_is_unset_or_empty():
     assert unset == empty == HOME / ".config" / "ebrains-bucket-sync"
 
 
-def test_the_environment_variable_names_the_folder_on_every_platform():
-    environ = {CONFIG_DIR_VARIABLE: "/custom", "XDG_CONFIG_HOME": "/xdg", "LOCALAPPDATA": "C:/l"}
+def test_the_environment_variable_names_the_folder_on_every_platform(tmp_path):
+    custom = str(tmp_path)
+    environ = {CONFIG_DIR_VARIABLE: custom, "XDG_CONFIG_HOME": "/xdg", "LOCALAPPDATA": "C:/l"}
 
     for platform in ("darwin", "win32", "linux"):
-        assert config_dir(platform=platform, environ=environ, home=HOME) == Path("/custom")
+        assert config_dir(platform=platform, environ=environ, home=HOME) == tmp_path
 
 
 @pytest.mark.parametrize("value", ["relative/config", "~/config"])

@@ -33,6 +33,8 @@ SCHEMA = json.loads(
 )
 OPENED_AT = datetime(2024, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
 LATER = datetime(2024, 5, 6, 7, 8, 9, tzinfo=timezone.utc)
+FOLDER_A = os.path.abspath("/a")  # with the current drive on Windows, as a path is recorded
+FOLDER_B = os.path.abspath("/b")
 
 
 def folder_data(path, bucket, prefix="", pinned=False, last_opened=None):
@@ -157,8 +159,8 @@ def test_opening_records_the_folder_and_keeps_its_pin():
     registry.record_open("/a", "new", "", OPENED_AT)
     registry.record_open("/b", "b", "sub/", LATER)
 
-    assert registry.entry_of("/a") == FolderEntry("/a", "new", "", True, OPENED_AT)
-    assert registry.entry_of("/b") == FolderEntry("/b", "b", "sub/", False, LATER)
+    assert registry.entry_of("/a") == FolderEntry(FOLDER_A, "new", "", True, OPENED_AT)
+    assert registry.entry_of("/b") == FolderEntry(FOLDER_B, "b", "sub/", False, LATER)
 
 
 def test_opening_records_the_time_in_utc_to_the_second():
@@ -233,7 +235,7 @@ def test_pinning_an_unrecorded_folder_records_it_without_a_time():
 
     registry.set_pinned("/a", True, bucket="a", prefix="")
 
-    assert registry.entry_of("/a") == FolderEntry("/a", "a", "", True, None)
+    assert registry.entry_of("/a") == FolderEntry(FOLDER_A, "a", "", True, None)
 
 
 def test_pinning_an_unrecorded_folder_needs_its_bucket_and_prefix():
@@ -248,7 +250,7 @@ def test_unpinning_keeps_the_entry():
 
     registry.set_pinned("/a", False)
 
-    assert registry.entry_of("/a") == FolderEntry("/a", "a", "", False, OPENED_AT)
+    assert registry.entry_of("/a") == FolderEntry(FOLDER_A, "a", "", False, OPENED_AT)
 
 
 def test_paths_are_recorded_in_their_normalized_form(tmp_path, monkeypatch):

@@ -1,0 +1,3 @@
+# The tests compare the SHA-256 checksum of this page with the recorded one,
+# so git must not convert its line ends on checkout.
+src/ebrains_bucket_sync/resources/virtualBucketBrowser.html -text
