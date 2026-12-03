@@ -6,11 +6,22 @@ on:
   pull_request:
 
 jobs:
-  test:
+  # One job, since the result does not depend on the system or Python version.
+  lint:
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v10.3.3
+      - run: uv sync --dev
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+
+  test:
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
         python-version: ["3.10", "3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v6
@@ -18,17 +29,16 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - run: uv sync --dev
-      - run: uv run ruff check .
-      - run: uv run ruff format --check .
       - run: uv run pytest
 
-  # The one check the ruleset requires, so that adding a Python version to the
-  # matrix does not need a ruleset change. It must run even when a test job
-  # fails, because a required check that is skipped counts as passed.
+  # The one check the ruleset requires, so that adding a system or a Python
+  # version to the matrix does not need a ruleset change. It must run even
+  # when a job it needs fails, because a required check that is skipped
+  # counts as passed.
   tests-passed:
     if: always()
-    needs: test
+    needs: [lint, test]
     runs-on: ubuntu-latest
     steps:
-      - if: needs.test.result != 'success'
+      - if: needs.lint.result != 'success' || needs.test.result != 'success'
         run: exit 1
