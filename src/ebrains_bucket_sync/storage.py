@@ -113,6 +113,25 @@ def is_transient_error(error: BaseException) -> bool:
     return isinstance(error, ClientHttpError) and isinstance(code, int) and code >= 500
 
 
+def with_attempts(
+    operation: Callable[[], _T], attempts: int, wait: float, sleep: Callable[[float], None]
+) -> _T:
+    """Run operation up to `attempts` times in all, until it raises no transient error.
+
+    Waits `wait` seconds after the first failure, doubled each time. The
+    error of the last attempt is raised as it is, and so is an error that is
+    not transient.
+    """
+    for attempt in range(1, attempts + 1):
+        try:
+            return operation()
+        except Exception as error:
+            if attempt == attempts or not is_transient_error(error):
+                raise
+            sleep(wait * 2 ** (attempt - 1))
+    raise AssertionError("unreachable")
+
+
 def multipart_manifest_path(local_path: Path) -> Path:
     """The manifest ebrains_drive keeps next to a file during a multipart upload."""
     return Path(f"{local_path}{MULTIPART_MANIFEST_SUFFIX}")
