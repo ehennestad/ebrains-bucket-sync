@@ -48,7 +48,7 @@ from ebrains_bucket_sync.virtual_bucket import (
     write_manifest,
 )
 
-from .conftest import FakeStorage, md5_of, utc, write
+from .conftest import CountingStorage, FakeStorage, md5_of, utc, write
 
 needs_symlinks = pytest.mark.skipif(
     sys.platform == "win32", reason="Creating symbolic links needs a privilege on Windows."
@@ -100,25 +100,6 @@ class StubPage:
     @property
     def alerts(self) -> list[tuple[str, str]]:
         return [(data["title"], data["icon"]) for data in self.named("alert")]
-
-
-class CountingStorage(FakeStorage):
-    """A fake storage that counts its objects and reports a listing as it goes."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.progress_step = 1
-
-    def object_count(self, bucket: str) -> int:
-        return len(self.buckets[bucket])
-
-    def list_objects(self, bucket, prefix, *, on_progress=None):
-        objects = super().list_objects(bucket, prefix)
-        if on_progress is not None:
-            for n_listed in range(self.progress_step, len(objects) + 1, self.progress_step):
-                on_progress(n_listed)
-            on_progress(len(objects))
-        return objects
 
 
 def write_downloaded(folder, relative_path, content, modified_time=OBJECT_TIME_UTC):
