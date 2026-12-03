@@ -20,16 +20,21 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
+      # Every Python version runs on Ubuntu. Windows runs the oldest and the
+      # newest, since local.is_link uses os.path.isjunction where Python has
+      # it, from 3.12 on. macOS runs the newest only: its runners are
+      # scarce, and a job that gets none is cancelled, which fails
+      # tests-passed.
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest]
         python-version: ["3.10", "3.11", "3.12", "3.13"]
-        # macOS runners are scarce, and a job that gets none is cancelled,
-        # which fails tests-passed. The oldest and the newest version run.
-        exclude:
+        include:
+          - os: windows-latest
+            python-version: "3.10"
+          - os: windows-latest
+            python-version: "3.13"
           - os: macos-latest
-            python-version: "3.11"
-          - os: macos-latest
-            python-version: "3.12"
+            python-version: "3.13"
     steps:
       - uses: actions/checkout@v6
       - uses: astral-sh/setup-uv@v10.3.3
