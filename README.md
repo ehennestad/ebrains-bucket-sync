@@ -16,6 +16,8 @@ The changes of each release are in [CHANGELOG.md](https://github.com/ehennestad/
 
 ## Use
 
+Uploading a dataset for the first time? [Uploading a dataset to a bucket](https://github.com/ehennestad/ebrains-bucket-sync/blob/main/docs/upload-a-dataset.md) goes through one upload from installing to checking that every file arrived.
+
 Log in once. A link opens the EBRAINS login in the browser, and the login is kept for later runs:
 
 ```bash
