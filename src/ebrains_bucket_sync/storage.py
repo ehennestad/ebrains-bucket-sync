@@ -33,8 +33,8 @@ page is more likely to fail."""
 
 LISTING_PROGRESS_STEP = 1000
 """Objects between two progress reports of a listing. The time of a listing
-grows with the objects it returns (about 30 ms each, as measured on the
-Data Proxy), so this reports about every half minute."""
+grows with the objects it returns (between 30 and 180 ms each, as measured
+on the Data Proxy), so this reports every half minute to every 3 minutes."""
 
 DOWNLOAD_CHUNK_SIZE = 1024 * 1024
 """Bytes read from a download at a time, and between two progress reports."""
@@ -220,7 +220,7 @@ class EbrainsDriveStorage:
     Args:
         tokens: Where the access token comes from.
         timeout: Seconds to wait for each request.
-        attempts: Times a request of a listing is sent, at most.
+        attempts: Times a request of a listing is sent, at most. 1 or more.
         retry_wait: Seconds to wait before a request of a listing is sent
             again, doubled each time.
         sleep: Waits the given number of seconds, for tests.
@@ -240,6 +240,8 @@ class EbrainsDriveStorage:
         client_factory: Callable[..., Any] = BucketApiClient,
         session: Any = None,
     ) -> None:
+        if attempts < 1:
+            raise ValueError(f"attempts must be 1 or more, and is {attempts}.")
         self._tokens = tokens
         self._timeout = timeout
         self._attempts = attempts
@@ -290,6 +292,8 @@ class EbrainsDriveStorage:
 
     def _listing_page(self, bucket: str, prefix: str, marker: str | None) -> list[RemoteObject]:
         """The objects that follow marker in the listing, or none at its end."""
+        where = "from the first object" if marker is None else f'after object "{marker}"'
+        request = f'listing of bucket "{bucket}" {where}'
 
         def operation(client: Any) -> list[RemoteObject]:
             response = client.get(
@@ -297,6 +301,11 @@ class EbrainsDriveStorage:
                 params={"limit": LISTING_PAGE_SIZE, "marker": marker, "prefix": prefix or None},
                 timeout=self._timeout,
             )
+            answer = response.json()
+            # The Data Proxy sends "objects" with every page, empty at the end
+            # of the listing, so an answer without it is not the end
+            if "objects" not in answer:
+                raise RuntimeError(f"The Data Proxy answered the {request} without its objects.")
             return [
                 RemoteObject(
                     name=obj["name"],
@@ -305,11 +314,10 @@ class EbrainsDriveStorage:
                     hash=obj["hash"],
                     content_type=obj["content_type"],
                 )
-                for obj in response.json().get("objects", [])
+                for obj in answer["objects"]
             ]
 
-        where = "from the first object" if marker is None else f'after object "{marker}"'
-        return self._send_for_listing(operation, f'listing of bucket "{bucket}" {where}')
+        return self._send_for_listing(operation, request)
 
     def _send_for_listing(self, operation: Callable[[Any], _T], request: str) -> _T:
         """Run one request of a listing, which the error it ends with names as `request`."""

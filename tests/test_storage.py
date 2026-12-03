@@ -376,6 +376,37 @@ def test_a_listing_that_gives_an_object_twice_is_an_error(small_pages):
         listing_storage(server).list_objects("b", "")
 
 
+def test_an_answer_without_objects_is_an_error_and_not_the_end_of_the_listing(small_pages):
+    class IncompleteAnswerServer(ListingServer):
+        def answer(self, params):
+            if params["marker"] == "b":
+                return SimpleNamespace(json=lambda: {})
+            return super().answer(params)
+
+    server = IncompleteAnswerServer(NAMES)
+
+    with pytest.raises(RuntimeError, match='listing of bucket "b" after object "b"'):
+        listing_storage(server).list_objects("b", "")
+
+    assert server.markers == [None, "b"]
+
+
+def test_a_failed_page_is_not_requested_again_with_one_attempt(small_pages):
+    server = ListingServer(NAMES, {"b": [ClientHttpError(504, "late")]})
+    storage = EbrainsDriveStorage(RecordingTokens(), client_factory=server.client, attempts=1)
+
+    with pytest.raises(ClientHttpError):
+        storage.list_objects("b", "")
+
+    assert server.markers == [None, "b"]
+
+
+@pytest.mark.parametrize("attempts", [0, -1])
+def test_attempts_below_one_are_refused(attempts):
+    with pytest.raises(ValueError, match="attempts must be 1 or more"):
+        EbrainsDriveStorage(RecordingTokens(), attempts=attempts)
+
+
 def test_token_is_renewed_once_when_parallel_uploads_are_refused(folder):
     workers = 4
     for k in range(workers):
