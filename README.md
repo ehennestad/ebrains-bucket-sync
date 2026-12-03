@@ -66,6 +66,8 @@ A virtual bucket is a local folder that stands for a bucket, or a folder of one,
 ebrains-bucket-sync browse my-dataset --bucket my-bucket --prefix results
 ```
 
+![Window of the virtual bucket browser: the folder tree on the left, and the files of the folder sub-01/ses-01/imaging with the states Not in bucket, Downloaded, Differs from bucket and Online only](https://raw.githubusercontent.com/ehennestad/ebrains-bucket-sync/main/docs/images/virtual-bucket-browser.png)
+
 A folder that is not a virtual bucket becomes one of `--bucket`, and a folder that does not exist is created and filled with placeholders from a listing of the bucket. `createVirtualBucket` and the virtual bucket browser of the MATLAB toolbox make and open the same folders.
 
 `browse` without a folder opens the list of your virtual buckets: the folders directly below the root folder and the folders opened before, with a filter, pinned folders first, and a label for each bucket in place of its name, which is often a UUID. From the list a virtual bucket is opened, or a new one made from the name of its bucket alone once a root folder is set. The `buckets` commands manage the same list from the command line:
