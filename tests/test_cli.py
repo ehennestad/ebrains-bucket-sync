@@ -18,7 +18,7 @@ from ebrains_bucket_sync.virtual_bucket import (
     write_manifest,
 )
 
-from .conftest import FakeStorage, utc, write
+from .conftest import CountingStorage, FakeStorage, utc, write
 
 SPEC = Path(__file__).resolve().parents[1] / "spec"
 
@@ -741,3 +741,64 @@ def test_buckets_commands_report_a_registry_that_cannot_be_read(runner):
 
     assert result.exit_code == 1
     assert "cannot be read" in result.output
+
+
+@pytest.fixture
+def counting_storage(monkeypatch):
+    storage = CountingStorage()
+    for name in ("a.txt", "results/b.txt", "results/c.txt"):
+        storage.put("b", name, b"x")
+    monkeypatch.setattr(cli, "make_storage", lambda: storage)
+    return storage
+
+
+@pytest.fixture(params=["push", "pull"])
+def dry_run(request, folder):
+    """The arguments of a dry run of push and of pull."""
+    places = [str(folder), "b"] if request.param == "push" else ["b", str(folder)]
+    return [request.param, *places, "--dry-run"]
+
+
+def test_the_listing_is_reported_on_the_error_stream(runner, counting_storage, dry_run):
+    counting_storage.progress_step = 2
+
+    result = runner.invoke(cli.main, dry_run)
+
+    assert result.exit_code == 0, result.output
+    assert result.stderr.splitlines() == [
+        'Listing bucket "b".',
+        "Listed 2 of about 3 objects.",
+        "Listed 3 of about 3 objects.",
+    ]
+    assert result.stdout.startswith("Syncing ")
+
+
+def test_the_listing_of_a_folder_is_not_compared_with_the_count(runner, counting_storage, dry_run):
+    result = runner.invoke(cli.main, [*dry_run, "--prefix", "results"])
+
+    assert result.exit_code == 0, result.output
+    assert result.stderr.splitlines() == [
+        'Listing bucket "b", folder "results/".',
+        "1 listed so far. The bucket holds about 3.",
+        "2 listed so far. The bucket holds about 3.",
+    ]
+
+
+def test_the_listing_is_reported_without_a_count(runner, counting_storage, dry_run, monkeypatch):
+    def refuse(bucket):
+        raise ClientHttpError(403, "Expected (200,), but got 403")
+
+    monkeypatch.setattr(counting_storage, "object_count", refuse)
+    counting_storage.progress_step = 3
+
+    result = runner.invoke(cli.main, dry_run)
+
+    assert result.exit_code == 0, result.output
+    assert result.stderr.splitlines() == ['Listing bucket "b".', "3 listed so far."]
+
+
+def test_quiet_leaves_out_the_listing(runner, counting_storage, dry_run):
+    result = runner.invoke(cli.main, [*dry_run, "--quiet"])
+
+    assert result.exit_code == 0, result.output
+    assert result.output == ""

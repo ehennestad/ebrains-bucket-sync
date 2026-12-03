@@ -7,7 +7,7 @@ from ebrains_bucket_sync.remote import (
     parse_listing_time,
 )
 
-from .conftest import FakeStorage, utc
+from .conftest import CountingStorage, FakeStorage, utc
 
 
 def test_strips_prefix_and_leaves_out_folders(storage: FakeStorage):
@@ -81,3 +81,25 @@ def test_empty_bucket(storage: FakeStorage):
 )
 def test_parse_listing_time(text, expected):
     assert parse_listing_time(text) == expected
+
+
+def test_passes_on_the_progress_of_the_listing():
+    storage = CountingStorage()
+    storage.put("b", "a.txt", b"a")
+    storage.put("b", "b.txt", b"b")
+    reported = []
+
+    files = list_remote_files(storage, "b", "", on_progress=reported.append)
+
+    assert [f.path for f in files] == ["a.txt", "b.txt"]
+    assert reported == [1, 2, 2]
+
+
+def test_lists_a_storage_that_reports_no_progress(storage: FakeStorage):
+    storage.put("b", "a.txt", b"a")
+    reported = []
+
+    files = list_remote_files(storage, "b", "", on_progress=reported.append)
+
+    assert [f.path for f in files] == ["a.txt"]
+    assert reported == []

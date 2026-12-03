@@ -105,7 +105,7 @@ def test_dry_run_of_another_bucket_shows_the_plan_with_the_refusal(folder, stora
         "extra.txt": ("delete", "extraneous", "skipped"),
     }
     assert all(r.message.startswith("The folder is a virtual bucket of") for r in results)
-    assert events[0].kind == "planned" and events[0].message == results[0].message
+    assert events[-1].kind == "planned" and events[-1].message == results[0].message
     assert storage.uploaded == [] and storage.deleted == []
     assert read_bucket_info(folder) == BucketInfo("b")
     assert metadata_files(folder) == ["bucket.json"]

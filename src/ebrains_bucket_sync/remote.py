@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import re
 import warnings
+from collections.abc import Callable
 from datetime import datetime, timezone
 
-from .model import BucketStorage, FileEntry, RemoteObject, SyncWarning
+from .model import BucketStorage, FileEntry, ListingProgressStorage, RemoteObject, SyncWarning
 from .paths import folder_object_flags, is_safe_relative_path
 
 MAX_SINGLE_OBJECT_BYTES = 5 * 1024**3
@@ -14,7 +15,13 @@ MAX_SINGLE_OBJECT_BYTES = 5 * 1024**3
 manifest, whose checksum is one of the segment checksums, not of the content."""
 
 
-def list_remote_files(storage: BucketStorage, bucket: str, prefix: str) -> list[FileEntry]:
+def list_remote_files(
+    storage: BucketStorage,
+    bucket: str,
+    prefix: str,
+    *,
+    on_progress: Callable[[int], None] | None = None,
+) -> list[FileEntry]:
     """One FileEntry per object below prefix, sorted by path.
 
     prefix is "" for the whole bucket or a folder name that ends with "/"
@@ -28,8 +35,16 @@ def list_remote_files(storage: BucketStorage, bucket: str, prefix: str) -> list[
     checksum of the content: the value of a multipart upload
     ("<md5>-<parts>"), or that of an object above 5 GiB. A smaller object
     uploaded in segments reports such a checksum too.
+
+    on_progress is called with the number of objects listed so far, as
+    model.ListingProgressStorage describes. It is not called for a storage
+    that does not report the progress of a listing.
     """
-    return remote_files_from_objects(storage.list_objects(bucket, prefix), bucket, prefix)
+    if on_progress is not None and isinstance(storage, ListingProgressStorage):
+        objects = storage.list_objects(bucket, prefix, on_progress=on_progress)
+    else:
+        objects = storage.list_objects(bucket, prefix)
+    return remote_files_from_objects(objects, bucket, prefix)
 
 
 def remote_files_from_objects(
