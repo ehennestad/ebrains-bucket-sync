@@ -45,6 +45,8 @@ ebrains-bucket-sync push my-dataset my-bucket --exclude-from dataset.ignore
 
 While the bucket is listed, the number of objects listed so far is printed to the error stream every 1,000 objects and at the end. `--quiet` leaves this out. The plan and the outcome go to standard output.
 
+A request of the listing that fails with a server error, a timeout or a lost connection is sent again, up to 3 times in all, and the listing goes on from the last object it received. When the third attempt fails too, the command ends with an error, before anything is changed. `pull` and `browse` list the bucket in the same way.
+
 An upload that fails does not stop the sync. The other files are uploaded, nothing is deleted, the command exits with status 1, and running it again retries the failed files. A sync that stops before changing anything, because the planned deletions look like a mistake or the folder stands for another bucket, exits with status 2.
 
 ### Pull

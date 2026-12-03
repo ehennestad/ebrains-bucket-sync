@@ -98,8 +98,8 @@ class CountingStorage(FakeStorage):
     """A fake storage that counts its objects and reports a listing as it goes.
 
     With restart_after above 0, the listing is made again from the first
-    object once that many objects are listed, as EbrainsDriveStorage does
-    when its token expires during a listing.
+    object once that many objects are listed, as a ListingProgressStorage
+    may do.
     """
 
     def __init__(self) -> None:

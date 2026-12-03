@@ -11,7 +11,11 @@ from ebrains_drive.exceptions import ClientHttpError, TokenExpired, Unauthorized
 
 import ebrains_bucket_sync.storage as storage_module
 from ebrains_bucket_sync import SyncOptions, sync_to_bucket
-from ebrains_bucket_sync.storage import EbrainsDriveStorage, is_transient_error
+from ebrains_bucket_sync.storage import (
+    EbrainsDriveStorage,
+    is_transient_error,
+    request_error_message,
+)
 
 from .conftest import write
 
@@ -31,27 +35,39 @@ class FakeBucket:
         self.name = name
         self.uploads = []
 
-    def ls(self, prefix=None):
-        self.client.ls_calls += 1
-        if self.client.refuse_first and self.client.ls_calls == 1:
-            raise Unauthorized("expired")
-        yield SimpleNamespace(
-            name="a.txt", bytes=1, last_modified="2024-01-01T00:00:00", hash="h", content_type="t"
-        )
-
     def upload(self, filelike, filename, **kwargs):
         self.uploads.append(
             (filelike if isinstance(filelike, str) else "<handle>", filename, kwargs)
         )
 
 
+def listing_response(names, params):
+    """What the listing endpoint answers a request with these parameters."""
+    matching = [
+        name
+        for name in sorted(names)
+        if name.startswith(params["prefix"] or "") and name > (params["marker"] or "")
+    ]
+    objects = [
+        {
+            "name": name,
+            "bytes": 1,
+            "last_modified": "2024-01-01T00:00:00",
+            "hash": "h",
+            "content_type": "t",
+        }
+        for name in matching[: params["limit"]]
+    ]
+    return SimpleNamespace(json=lambda: {"objects": objects})
+
+
 class FakeClient:
     instances = []
+    names = ["a.txt"]
+    """Objects of every bucket."""
 
     def __init__(self, token):
         self.token = token
-        self.ls_calls = 0
-        self.refuse_first = False
         self.deleted = []
         self.requests = []
         self.buckets = SimpleNamespace(get_bucket=lambda name: FakeBucket(self, name))
@@ -64,6 +80,8 @@ class FakeClient:
         self.requests.append((url, kwargs))
         if url.endswith("/stat"):
             return SimpleNamespace(json=lambda: {"objects_count": 42})
+        if url == "/v1/buckets/b":
+            return listing_response(self.names, kwargs["params"])
         return SimpleNamespace(json=lambda: {"url": "https://store.example/signed?sig=1"})
 
 
@@ -116,19 +134,246 @@ def test_lists_objects_with_one_client_per_token():
     assert len(FakeClient.instances) == 1
 
 
-def test_renews_the_token_once_when_a_request_is_refused():
+class ListingServer:
+    """Answers the listing requests of its clients, with failures on request.
+
+    failures holds, by marker (None for the first page), the errors that the
+    requests for that page end with, in order, before one succeeds. What the
+    clients raise is what the client of ebrains_drive raises: ClientHttpError
+    for a status, TokenExpired for a token past its time, and the errors of
+    requests.
+    """
+
+    def __init__(self, names, failures=None):
+        self.names = names
+        self.failures = failures or {}
+        self.requests = []
+        """(token, marker) of each request."""
+        self.prefixes = set()
+
+    def client(self, token):
+        def get(url, **kwargs):
+            assert url == "/v1/buckets/b"
+            params = kwargs["params"]
+            self.requests.append((token, params["marker"]))
+            self.prefixes.add(params["prefix"])
+            errors = self.failures.get(params["marker"])
+            if errors:
+                raise errors.pop(0)
+            return self.answer(params)
+
+        return SimpleNamespace(
+            get=get, buckets=SimpleNamespace(get_bucket=lambda name: FakeBucket(None, name))
+        )
+
+    def answer(self, params):
+        return listing_response(self.names, params)
+
+    @property
+    def markers(self):
+        return [marker for _, marker in self.requests]
+
+
+@pytest.fixture
+def small_pages(monkeypatch):
+    monkeypatch.setattr(storage_module, "LISTING_PAGE_SIZE", 2)
+
+
+NAMES = ["a", "b", "c", "d", "e"]
+
+
+def listing_storage(server, tokens=None, waits=None):
+    return EbrainsDriveStorage(
+        tokens or RecordingTokens(),
+        client_factory=server.client,
+        sleep=(lambda seconds: None) if waits is None else waits.append,
+    )
+
+
+def test_listing_asks_for_the_pages_after_the_last_object(small_pages):
+    server = ListingServer(NAMES)
+
+    objects = listing_storage(server).list_objects("b", "")
+
+    assert [o.name for o in objects] == NAMES
+    assert server.markers == [None, "b", "d", "e"]
+    assert server.prefixes == {None}
+
+
+def test_listing_is_narrowed_to_the_prefix(small_pages):
+    server = ListingServer(["a", "sub/1", "sub/2", "sub/3", "z"])
+
+    objects = listing_storage(server).list_objects("b", "sub/")
+
+    assert [o.name for o in objects] == ["sub/1", "sub/2", "sub/3"]
+    assert server.prefixes == {"sub/"}
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ClientHttpError(504, "Expected (200,), but got 504"),
+        requests.ConnectionError("lost"),
+        requests.Timeout("timed out"),
+    ],
+)
+def test_a_page_that_fails_once_is_requested_again(small_pages, error):
+    server = ListingServer(NAMES, {"b": [error]})
+    waits = []
+    reported = []
+
+    objects = listing_storage(server, waits=waits).list_objects(
+        "b", "", on_progress=reported.append
+    )
+
+    assert [o.name for o in objects] == NAMES
+    assert server.markers == [None, "b", "b", "d", "e"]
+    assert waits == [1.0]
+    assert reported == [5]
+
+
+@pytest.mark.parametrize(
+    ("make_error", "raised"),
+    [
+        (lambda: ClientHttpError(504, "Expected (200,), but got 504"), ClientHttpError),
+        (lambda: requests.Timeout("timed out"), requests.RequestException),
+    ],
+)
+def test_a_page_that_fails_on_every_attempt_ends_the_listing(small_pages, make_error, raised):
+    last = make_error()
+    server = ListingServer(NAMES, {"b": [make_error(), make_error(), last]})
+    waits = []
+
+    with pytest.raises(raised) as caught:
+        listing_storage(server, waits=waits).list_objects("b", "")
+
+    assert server.markers == [None, "b", "b", "b"]
+    assert waits == [1.0, 2.0]
+    assert 'listing of bucket "b" after object "b"' in str(caught.value)
+    assert caught.value.__cause__ is last
+
+
+def test_the_error_of_a_failed_page_keeps_its_status_for_the_user(small_pages):
+    errors = [ClientHttpError(504, "Expected (200,), but got 504") for _ in range(3)]
+    server = ListingServer(NAMES, {None: errors})
+
+    with pytest.raises(ClientHttpError) as caught:
+        listing_storage(server).list_objects("b", "")
+
+    assert request_error_message(caught.value) == (
+        "The Data Proxy answered HTTP 504: Expected (200,), but got 504 "
+        '(listing of bucket "b" from the first object).'
+    )
+
+
+def test_a_refused_page_is_not_requested_again(small_pages):
+    refusal = ClientHttpError(403, "Expected (200,), but got 403")
+    server = ListingServer(NAMES, {"b": [refusal]})
+
+    with pytest.raises(ClientHttpError) as caught:
+        listing_storage(server).list_objects("b", "")
+
+    assert caught.value is refusal
+    assert server.markers == [None, "b"]
+
+
+@pytest.mark.parametrize("error", [ClientHttpError(401, "refused"), TokenExpired()])
+def test_a_token_refused_on_a_later_page_is_renewed_and_the_listing_goes_on(small_pages, error):
+    server = ListingServer(NAMES, {"b": [error]})
     tokens = RecordingTokens()
-    storage = EbrainsDriveStorage(tokens, client_factory=FakeClient)
-    FakeClient.instances.clear()
-    storage.list_objects("b", "")  # makes the first client
-    FakeClient.instances[0].refuse_first = True
-    FakeClient.instances[0].ls_calls = 0
+    reported = []
 
-    objects = storage.list_objects("b", "")
+    objects = listing_storage(server, tokens).list_objects("b", "", on_progress=reported.append)
 
-    assert len(objects) == 1
+    assert [o.name for o in objects] == NAMES
     assert tokens.calls == [False, True]
-    assert FakeClient.instances[-1].token == "token-2"
+    assert server.requests == [
+        ("token-1", None),
+        ("token-1", "b"),
+        ("token-2", "b"),
+        ("token-2", "d"),
+        ("token-2", "e"),
+    ]
+    assert reported == [5]
+
+
+def test_the_token_is_renewed_each_time_it_expires_during_a_listing(small_pages):
+    server = ListingServer(NAMES, {"b": [TokenExpired()], "d": [TokenExpired()]})
+    tokens = RecordingTokens()
+
+    objects = listing_storage(server, tokens).list_objects("b", "")
+
+    assert [o.name for o in objects] == NAMES
+    assert tokens.calls == [False, True, True]
+
+
+def test_a_page_refused_with_a_renewed_token_too_is_unauthorized(small_pages):
+    errors = [ClientHttpError(401, "refused"), ClientHttpError(401, "refused")]
+    server = ListingServer(NAMES, {"b": errors})
+    tokens = RecordingTokens()
+
+    with pytest.raises(Unauthorized):
+        listing_storage(server, tokens).list_objects("b", "")
+
+    assert tokens.calls == [False, True]
+    assert server.markers == [None, "b", "b"]
+
+
+def test_a_page_that_fails_after_its_token_was_renewed_is_requested_again(small_pages):
+    server = ListingServer(NAMES, {"b": [TokenExpired(), ClientHttpError(504, "late")]})
+    tokens = RecordingTokens()
+
+    objects = listing_storage(server, tokens).list_objects("b", "")
+
+    assert [o.name for o in objects] == NAMES
+    assert tokens.calls == [False, True]
+
+
+def test_a_failed_lookup_of_the_bucket_is_sent_again():
+    server = ListingServer(NAMES)
+    errors = [ClientHttpError(504, "late")]
+
+    def client_factory(token):
+        client = server.client(token)
+
+        def get_bucket(name):
+            if errors:
+                raise errors.pop()
+            return FakeBucket(client, name)
+
+        client.buckets.get_bucket = get_bucket
+        return client
+
+    storage = EbrainsDriveStorage(
+        RecordingTokens(), client_factory=client_factory, sleep=lambda seconds: None
+    )
+
+    assert [o.name for o in storage.list_objects("b", "")] == NAMES
+
+
+def test_an_error_of_the_progress_callback_is_not_taken_for_a_failed_request(small_pages):
+    # A window raises to stop the listing, whatever the class of its error
+    server = ListingServer(NAMES)
+
+    def stop(n_listed):
+        raise ConnectionError("stopped")
+
+    with pytest.raises(ConnectionError, match="stopped"):
+        listing_storage(server).list_objects("b", "", on_progress=stop)
+
+    assert server.markers == [None, "b", "d", "e"]
+
+
+def test_a_listing_that_gives_an_object_twice_is_an_error(small_pages):
+    # A marker that is not honoured would give the same page forever
+    class SamePageServer(ListingServer):
+        def answer(self, params):
+            return super().answer({**params, "marker": None})
+
+    server = SamePageServer(NAMES)
+
+    with pytest.raises(RuntimeError, match='"a" twice'):
+        listing_storage(server).list_objects("b", "")
 
 
 def test_token_is_renewed_once_when_parallel_uploads_are_refused(folder):
@@ -151,9 +396,6 @@ def test_token_is_renewed_once_when_parallel_uploads_are_refused(folder):
         def __init__(self, token):
             self.token = token
 
-        def ls(self, prefix=None):
-            return []
-
         def upload(self, filelike, filename, **kwargs):
             if self.token == "token-0":
                 refused_together.wait()
@@ -163,6 +405,9 @@ def test_token_is_renewed_once_when_parallel_uploads_are_refused(folder):
     class Client:
         def __init__(self, token):
             self.buckets = SimpleNamespace(get_bucket=lambda name: Bucket(token))
+
+        def get(self, url, **kwargs):
+            return listing_response([], kwargs["params"])
 
     storage = EbrainsDriveStorage(Tokens(), client_factory=Client)
 
@@ -195,19 +440,13 @@ def test_requests_of_the_client_get_the_timeout_unless_given_one(monkeypatch):
 
 
 def test_other_errors_are_not_retried_with_a_new_token():
-    storage = EbrainsDriveStorage(RecordingTokens(), client_factory=FakeClient)
-
-    def failing_ls(prefix=None):
-        raise ClientHttpError(500, "boom")
-
-    client = FakeClient("t")
-    bucket = FakeBucket(client, "b")
-    bucket.ls = failing_ls
-    client.buckets.get_bucket = lambda name: bucket
-    storage._client_factory = lambda token: client
+    server = ListingServer(NAMES, {None: [ClientHttpError(500, "boom") for _ in range(3)]})
+    tokens = RecordingTokens()
 
     with pytest.raises(ClientHttpError):
-        storage.list_objects("b", "")
+        listing_storage(server, tokens).list_objects("b", "")
+
+    assert tokens.calls == [False]
 
 
 def test_small_files_go_as_a_handle_and_large_files_by_path(folder, monkeypatch):
