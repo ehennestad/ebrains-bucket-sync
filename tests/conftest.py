@@ -95,11 +95,17 @@ class FakeStorage:
 
 
 class CountingStorage(FakeStorage):
-    """A fake storage that counts its objects and reports a listing as it goes."""
+    """A fake storage that counts its objects and reports a listing as it goes.
+
+    With restart_after above 0, the listing is made again from the first
+    object once that many objects are listed, as EbrainsDriveStorage does
+    when its token expires during a listing.
+    """
 
     def __init__(self) -> None:
         super().__init__()
         self.progress_step = 1
+        self.restart_after = 0
 
     def object_count(self, bucket: str) -> int:
         return len(self.buckets[bucket])
@@ -107,6 +113,8 @@ class CountingStorage(FakeStorage):
     def list_objects(self, bucket, prefix, *, on_progress=None):
         objects = super().list_objects(bucket, prefix)
         if on_progress is not None:
+            for n_listed in range(self.progress_step, self.restart_after + 1, self.progress_step):
+                on_progress(n_listed)
             for n_listed in range(self.progress_step, len(objects) + 1, self.progress_step):
                 on_progress(n_listed)
             on_progress(len(objects))

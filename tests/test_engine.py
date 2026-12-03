@@ -4,7 +4,7 @@ import sys
 import time
 
 import pytest
-from ebrains_drive.exceptions import ClientHttpError
+from ebrains_drive.exceptions import ClientHttpError, TokenExpired, Unauthorized
 
 import ebrains_bucket_sync.local as local_module
 from ebrains_bucket_sync.auth import AuthError
@@ -690,14 +690,43 @@ def test_an_object_count_that_fails_does_not_stop_the_sync(sync, monkeypatch):
     assert listing_events(events) == [(0, 0), (1, 0)]
 
 
-def test_a_login_that_fails_at_the_object_count_stops_the_sync(sync, monkeypatch):
+@pytest.mark.parametrize(
+    "error",
+    [AuthError("The login was refused."), Unauthorized("Invalid token"), TokenExpired()],
+    ids=["login", "unauthorized", "token_expired"],
+)
+def test_a_login_or_token_refused_at_the_object_count_stops_the_sync(sync, monkeypatch, error):
     storage = CountingStorage()
 
     def refuse(bucket):
-        raise AuthError("The login was refused.")
+        raise error
 
     monkeypatch.setattr(storage, "object_count", refuse)
 
-    with pytest.raises(AuthError):
+    with pytest.raises(type(error)):
         sync(storage, lambda event: None)
     assert storage.listings == []
+
+
+def test_reports_a_listing_that_starts_again(sync):
+    storage = CountingStorage()
+    for name in ("a.txt", "b.txt", "c.txt"):
+        storage.put("b", name, b"x")
+    storage.restart_after = 2
+    events = []
+
+    sync(storage, events.append)
+
+    assert listing_events(events) == [(0, 0), (1, 3), (2, 3), (0, 0), (1, 3), (2, 3), (3, 3)]
+
+
+def test_does_not_count_the_objects_without_a_handler(sync, monkeypatch):
+    storage = CountingStorage()
+    storage.put("b", "a.txt", b"a")
+    counted = []
+    monkeypatch.setattr(storage, "object_count", counted.append)
+
+    sync(storage, None)
+
+    assert counted == []
+    assert storage.listings == [("b", "")]

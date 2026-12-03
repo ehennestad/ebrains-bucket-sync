@@ -1,3 +1,4 @@
+import inspect
 import json
 import os
 import sys
@@ -752,6 +753,18 @@ def counting_storage(monkeypatch):
     return storage
 
 
+@pytest.fixture
+def stream_runner():
+    """A runner whose result holds the error stream apart from standard output.
+
+    Click 8.2 and later always capture the two apart. Earlier versions do
+    so only with mix_stderr=False, an argument the later ones do not take.
+    """
+    if "mix_stderr" in inspect.signature(CliRunner).parameters:
+        return CliRunner(mix_stderr=False)
+    return CliRunner()
+
+
 @pytest.fixture(params=["push", "pull"])
 def dry_run(request, folder):
     """The arguments of a dry run of push and of pull."""
@@ -759,10 +772,10 @@ def dry_run(request, folder):
     return [request.param, *places, "--dry-run"]
 
 
-def test_the_listing_is_reported_on_the_error_stream(runner, counting_storage, dry_run):
+def test_the_listing_is_reported_on_the_error_stream(stream_runner, counting_storage, dry_run):
     counting_storage.progress_step = 2
 
-    result = runner.invoke(cli.main, dry_run)
+    result = stream_runner.invoke(cli.main, dry_run)
 
     assert result.exit_code == 0, result.output
     assert result.stderr.splitlines() == [
@@ -773,8 +786,10 @@ def test_the_listing_is_reported_on_the_error_stream(runner, counting_storage, d
     assert result.stdout.startswith("Syncing ")
 
 
-def test_the_listing_of_a_folder_is_not_compared_with_the_count(runner, counting_storage, dry_run):
-    result = runner.invoke(cli.main, [*dry_run, "--prefix", "results"])
+def test_the_listing_of_a_folder_is_not_compared_with_the_count(
+    stream_runner, counting_storage, dry_run
+):
+    result = stream_runner.invoke(cli.main, [*dry_run, "--prefix", "results"])
 
     assert result.exit_code == 0, result.output
     assert result.stderr.splitlines() == [
@@ -784,17 +799,36 @@ def test_the_listing_of_a_folder_is_not_compared_with_the_count(runner, counting
     ]
 
 
-def test_the_listing_is_reported_without_a_count(runner, counting_storage, dry_run, monkeypatch):
+def test_the_listing_is_reported_without_a_count(
+    stream_runner, counting_storage, dry_run, monkeypatch
+):
     def refuse(bucket):
         raise ClientHttpError(403, "Expected (200,), but got 403")
 
     monkeypatch.setattr(counting_storage, "object_count", refuse)
     counting_storage.progress_step = 3
 
-    result = runner.invoke(cli.main, dry_run)
+    result = stream_runner.invoke(cli.main, dry_run)
 
     assert result.exit_code == 0, result.output
     assert result.stderr.splitlines() == ['Listing bucket "b".', "3 listed so far."]
+
+
+def test_a_listing_that_starts_again_is_reported(stream_runner, counting_storage, dry_run):
+    counting_storage.restart_after = 2
+
+    result = stream_runner.invoke(cli.main, dry_run)
+
+    assert result.exit_code == 0, result.output
+    assert result.stderr.splitlines() == [
+        'Listing bucket "b".',
+        "Listed 1 of about 3 objects.",
+        "Listed 2 of about 3 objects.",
+        "The listing started again from the first object.",
+        "Listed 1 of about 3 objects.",
+        "Listed 2 of about 3 objects.",
+        "Listed 3 of about 3 objects.",
+    ]
 
 
 def test_quiet_leaves_out_the_listing(runner, counting_storage, dry_run):

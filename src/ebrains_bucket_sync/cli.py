@@ -509,6 +509,7 @@ class ConsolePrinter:
         self._is_push = direction == "to_bucket"
         self._copy_action = "upload" if self._is_push else "download"
         self._lock = threading.Lock()
+        self._has_listing_started = False
         prefix = normalize_prefix(options.prefix)
         self._has_prefix = bool(prefix)
         self._where = f'bucket "{bucket}"' + (f', folder "{prefix}"' if prefix else "")
@@ -526,8 +527,11 @@ class ConsolePrinter:
         # the outcome alone where it is redirected to a file
         if self._quiet:
             return
-        if event.index == 0:
+        if event.index == 0 and self._has_listing_started:
+            message = "The listing started again from the first object."
+        elif event.index == 0:
             message = f"Listing {self._where}."
+            self._has_listing_started = True
         elif not event.total:
             message = f"{event.index:,} listed so far."
         elif self._has_prefix:

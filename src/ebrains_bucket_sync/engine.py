@@ -59,7 +59,7 @@ from .model import (
 from .paths import DOWNLOAD_PART_SUFFIX, is_transfer_leftover, normalize_prefix
 from .plan import case_colliding_deletions, deletion_refusal, match_key, plan_sync
 from .remote import list_remote_files
-from .storage import is_transient_error
+from .storage import is_auth_error, is_transient_error
 from .virtual_bucket import (
     BucketInfo,
     delete_removed_placeholders,
@@ -125,11 +125,13 @@ class SyncEvent:
     kind is one of:
         "listing"       The bucket is being listed. index is the number of
                         objects listed so far: 0 in the event emitted before
-                        the listing starts. total is the number of objects
-                        of the whole bucket, also where a prefix narrows the
-                        listing, and 0 where it is not known. A storage that
-                        is not a ListingProgressStorage gives the first
-                        event only.
+                        the listing starts, and in one emitted where the
+                        storage lists from the first object again, as
+                        model.ListingProgressStorage describes. total is the
+                        number of objects of the whole bucket, also where a
+                        prefix narrows the listing, and 0 where it is not
+                        known. A storage that is not a ListingProgressStorage
+                        gives the first event only.
         "planned"       The plan is made; results holds it. message holds
                         the reason a real run would refuse it, or "".
         "upload"        An upload starts: path, bytes, index of total.
@@ -239,7 +241,7 @@ def sync_to_bucket(
         )
     unexcluded_local_files = _synced_files(local_listing.files)
     listed_at = datetime.now(timezone.utc)
-    listing = _synced_files(_list_bucket(storage, bucket, prefix, emit))
+    listing = _synced_files(_list_bucket(storage, bucket, prefix, on_event))
     patterns = tuple(options.exclude)
     local_files = exclude_files(unexcluded_local_files, patterns)
     remote_files = exclude_files(listing, patterns)
@@ -445,7 +447,7 @@ def sync_from_bucket(
         )
     unexcluded_local_files = _synced_files(local_listing.files)
     listed_at = datetime.now(timezone.utc)
-    listing = _synced_files(_list_bucket(storage, bucket, prefix, emit))
+    listing = _synced_files(_list_bucket(storage, bucket, prefix, on_event))
 
     # On a file system that ignores case, a local file and an object whose
     # names differ only in case are one file, so they are matched as one,
@@ -564,10 +566,16 @@ def sync_from_bucket(
 
 
 def _list_bucket(
-    storage: BucketStorage, bucket: str, prefix: str, emit: EventHandler
+    storage: BucketStorage, bucket: str, prefix: str, on_event: EventHandler | None
 ) -> list[FileEntry]:
-    """The files of the bucket below the prefix, with "listing" events as the listing goes."""
-    emit(SyncEvent("listing"))
+    """The files of the bucket below the prefix, with "listing" events as the listing goes.
+
+    Without a handler the objects of the bucket are not counted, since the
+    count is only for the events.
+    """
+    if on_event is None:
+        return list_remote_files(storage, bucket, prefix)
+    on_event(SyncEvent("listing"))
     if not isinstance(storage, ListingProgressStorage):
         return list_remote_files(storage, bucket, prefix)
 
@@ -575,12 +583,16 @@ def _list_bucket(
     n_reported = 0
 
     def report(n_listed: int) -> None:
+        nonlocal n_reported
+        if n_listed < n_reported:
+            # The storage lists from the first object again
+            n_reported = 0
+            on_event(SyncEvent("listing"))
         # The storage reports the count at the end of the listing as well,
         # which may equal the one before it, or be 0
-        nonlocal n_reported
         if n_listed != n_reported:
             n_reported = n_listed
-            emit(SyncEvent("listing", index=n_listed, total=total))
+            on_event(SyncEvent("listing", index=n_listed, total=total))
 
     return list_remote_files(storage, bucket, prefix, on_progress=report)
 
@@ -593,7 +605,11 @@ def _object_count(storage: ListingProgressStorage, bucket: str) -> int:
         # Without a login the listing cannot start either, and it would ask
         # the user to log in a second time
         raise
-    except Exception:
+    except Exception as error:
+        if is_auth_error(error):
+            # The listing sends the same token, so it would renew the token
+            # and be refused a second time
+            raise
         # The count only tells how far the listing is, so the sync goes on
         # without it. An error that also concerns the listing is raised there.
         return 0
