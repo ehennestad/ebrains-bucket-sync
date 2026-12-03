@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 import sys
 from collections.abc import Mapping
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 APP_FOLDER = "ebrains-bucket-sync"
 """Name of the configuration folder on every platform."""
@@ -27,7 +27,8 @@ def config_dir(
 ) -> Path:
     """The configuration folder, which need not exist yet.
 
-    Raises ValueError when the environment variable holds a relative path.
+    Raises ValueError when the environment variable holds a relative path,
+    which on Windows includes a path without a drive, such as "\\config".
 
     Args:
         platform: sys.platform of the machine, for tests.
@@ -38,9 +39,22 @@ def config_dir(
         environ = os.environ
     override = environ.get(CONFIG_DIR_VARIABLE, "")
     if override:
-        # A relative folder would be a different one in each process
-        if not os.path.isabs(override):
-            raise ValueError(f"{CONFIG_DIR_VARIABLE} must be an absolute path, not {override!r}.")
+        # A relative folder would be a different one in each process. On
+        # Windows that includes a path without a drive, which each process
+        # reads against its current drive.
+        if platform == "win32":
+            is_absolute = PureWindowsPath(override).is_absolute()
+            advice = (
+                " On Windows an absolute path starts with a drive or a network share, "
+                "as in C:\\config."
+            )
+        else:
+            is_absolute = PurePosixPath(override).is_absolute()
+            advice = ""
+        if not is_absolute:
+            raise ValueError(
+                f"{CONFIG_DIR_VARIABLE} must be an absolute path, not {override!r}.{advice}"
+            )
         return Path(override)
     if home is None:
         home = Path.home()

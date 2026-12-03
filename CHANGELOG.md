@@ -11,6 +11,7 @@ The notable changes of each release. The GitHub release of a version carries the
 ### Fixed
 
 - A failed request no longer ends the listing of a bucket in `push`, `pull` and `browse`. A page of the listing that fails with a server error, a timeout or a lost connection is requested again, up to 3 times in all, and the error after the last attempt names the bucket and the object the page follows. A token that expires during the listing is renewed each time, and the listing goes on from the last object instead of starting again from the first. `EbrainsDriveStorage` takes `attempts`, `retry_wait` and `sleep` for this (https://github.com/ehennestad/ebrains-bucket-sync/issues/53).
+- On Windows, `EBRAINS_BUCKET_SYNC_CONFIG_DIR` is refused when it has no drive or is relative to the folder of its drive, such as `\config` or `C:config`, in every Python version. With Python 3.10 to 3.12 such a path was accepted and read against the current drive of each process (https://github.com/ehennestad/ebrains-bucket-sync/pull/55).
 
 ## 0.2.0 (2026-11-03)
 
