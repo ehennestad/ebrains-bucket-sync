@@ -34,7 +34,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any
 
 from .auth import AuthError
 from .exclude import exclude_files
@@ -59,7 +59,7 @@ from .model import (
 from .paths import DOWNLOAD_PART_SUFFIX, is_transfer_leftover, normalize_prefix
 from .plan import case_colliding_deletions, deletion_refusal, match_key, plan_sync
 from .remote import list_remote_files
-from .storage import is_auth_error, is_transient_error
+from .storage import is_auth_error, with_attempts
 from .virtual_bucket import (
     BucketInfo,
     delete_removed_placeholders,
@@ -79,7 +79,6 @@ _ACTION_NAMES = {"copy": "upload", "delete": "delete", "none": "none"}
 _DOWNLOAD_ACTION_NAMES = {"copy": "download", "delete": "delete", "none": "none"}
 _SIGNED_QUERY = re.compile(r"\?[^\s'\"()]*?[\w-]*sig[\w-]*=[^\s'\"()]*", re.IGNORECASE)
 """The query string of a URL with a signature parameter, such as X-Amz-Signature."""
-_T = TypeVar("_T")
 _UNCHECKED: Any = object()
 """Default of the judged_file argument of download_object: no check."""
 
@@ -330,7 +329,7 @@ def sync_to_bucket(
     def upload(result: ActionResult) -> None:
         if is_virtual_bucket and result.path not in checksums:
             checksums[result.path] = md5(local_folder / result.path)
-        _with_attempts(
+        with_attempts(
             lambda: storage.upload(bucket, prefix + result.path, local_folder / result.path),
             attempts,
             retry_wait,
@@ -518,7 +517,7 @@ def sync_from_bucket(
         relative_path = remote.path if local is None else local.path
         object_name = prefix + remote.path
         _check_download_path(local_folder, relative_path, object_name, is_listed=local is not None)
-        _with_attempts(
+        with_attempts(
             lambda: download_object(
                 storage,
                 bucket,
@@ -936,19 +935,6 @@ def _error_message(error: BaseException) -> str:
     so the query string with the signature is left out.
     """
     return _SIGNED_QUERY.sub("", str(error)) or type(error).__name__
-
-
-def _with_attempts(
-    operation: Callable[[], _T], attempts: int, wait: float, sleep: Callable[[float], None]
-) -> _T:
-    for attempt in range(1, attempts + 1):
-        try:
-            return operation()
-        except Exception as error:
-            if attempt == attempts or not is_transient_error(error):
-                raise
-            sleep(wait * 2 ** (attempt - 1))
-    raise AssertionError("unreachable")
 
 
 def _warn_if_remote_times_unknown(

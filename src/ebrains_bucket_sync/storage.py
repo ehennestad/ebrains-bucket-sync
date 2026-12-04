@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import tempfile
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Protocol, TypeVar
@@ -25,10 +26,15 @@ from .paths import MULTIPART_MANIFEST_SUFFIX
 
 _T = TypeVar("_T")
 
+LISTING_PAGE_SIZE = 100
+"""Objects asked for in one request of a listing. The gateway of the Data Proxy
+ends a request after 60 s, and a page of 100 objects has taken 18 s, so a larger
+page is more likely to fail."""
+
 LISTING_PROGRESS_STEP = 1000
 """Objects between two progress reports of a listing. The time of a listing
-grows with the objects it returns (about 30 ms each, as measured on the
-Data Proxy), so this reports about every half minute."""
+grows with the objects it returns (between 30 and 180 ms each, as measured
+on the Data Proxy), so this reports every half minute to every 3 minutes."""
 
 DOWNLOAD_CHUNK_SIZE = 1024 * 1024
 """Bytes read from a download at a time, and between two progress reports."""
@@ -113,6 +119,36 @@ def is_transient_error(error: BaseException) -> bool:
     return isinstance(error, ClientHttpError) and isinstance(code, int) and code >= 500
 
 
+def with_attempts(
+    operation: Callable[[], _T], attempts: int, wait: float, sleep: Callable[[float], None]
+) -> _T:
+    """Run operation up to `attempts` times in all, until it raises no transient error.
+
+    Waits `wait` seconds after the first failure, doubled each time. The
+    error of the last attempt is raised as it is, and so is an error that is
+    not transient.
+    """
+    for attempt in range(1, attempts + 1):
+        try:
+            return operation()
+        except Exception as error:
+            if attempt == attempts or not is_transient_error(error):
+                raise
+            sleep(wait * 2 ** (attempt - 1))
+    raise AssertionError("unreachable")
+
+
+def _named_error(error: Exception, request: str) -> Exception:
+    """An error that says what a failed request was for, in place of one that does not.
+
+    ClientHttpError holds the status alone, and requests names no more than
+    the host where the answer takes too long.
+    """
+    if isinstance(error, ClientHttpError):
+        return ClientHttpError(error.code, f"{error.message} ({request})")
+    return requests.RequestException(f"{error} ({request})")
+
+
 def multipart_manifest_path(local_path: Path) -> Path:
     """The manifest ebrains_drive keeps next to a file during a multipart upload."""
     return Path(f"{local_path}{MULTIPART_MANIFEST_SUFFIX}")
@@ -177,9 +213,17 @@ class EbrainsDriveStorage:
     and the token is renewed once: the other threads retry with the client
     the first one made.
 
+    A request of a listing that fails with a transient error is sent again,
+    so that one failed request does not end a listing of hundreds. The other
+    operations are not: the engine tries an upload or a download again itself.
+
     Args:
         tokens: Where the access token comes from.
         timeout: Seconds to wait for each request.
+        attempts: Times a request of a listing is sent, at most. 1 or more.
+        retry_wait: Seconds to wait before a request of a listing is sent
+            again, doubled each time.
+        sleep: Waits the given number of seconds, for tests.
         client_factory: Makes the ebrains_drive client, for tests.
         session: HTTP session that fetches the objects from their download
             URLs, which need no token. For tests.
@@ -190,11 +234,19 @@ class EbrainsDriveStorage:
         tokens: TokenSource,
         *,
         timeout: float = 120.0,
+        attempts: int = 3,
+        retry_wait: float = 1.0,
+        sleep: Callable[[float], None] = time.sleep,
         client_factory: Callable[..., Any] = BucketApiClient,
         session: Any = None,
     ) -> None:
+        if attempts < 1:
+            raise ValueError(f"attempts must be 1 or more, and is {attempts}.")
         self._tokens = tokens
         self._timeout = timeout
+        self._attempts = attempts
+        self._retry_wait = retry_wait
+        self._sleep = sleep
         self._client_factory = client_factory
         self._session = session or requests.Session()
         self._client: Any = None
@@ -209,31 +261,81 @@ class EbrainsDriveStorage:
 
         on_progress, if given, is called with the number of objects listed
         so far every LISTING_PROGRESS_STEP objects and once at the end, as
-        model.ListingProgressStorage describes. A listing refused for its
-        token is made again from the first object with a fresh token, and
-        counted from the first object again.
-        """
+        model.ListingProgressStorage describes.
 
-        def operation(client: Any) -> list[RemoteObject]:
-            listing = self._bucket(client, bucket).ls(prefix=prefix or None)
-            objects = []
-            for obj in listing:
-                objects.append(
-                    RemoteObject(
-                        name=obj.name,
-                        bytes=int(obj.bytes),
-                        last_modified=obj.last_modified,
-                        hash=obj.hash,
-                        content_type=obj.content_type,
+        The pages are requested here rather than by Bucket.ls of
+        ebrains_drive, whose listing ends at the first failed request: a
+        page that fails with a transient error, or is refused for its token,
+        is requested again from its marker, the name of the last object of
+        the page before it.
+        """
+        self._send_for_listing(
+            lambda client: self._bucket(client, bucket), f'lookup of bucket "{bucket}"'
+        )
+
+        objects: list[RemoteObject] = []
+        names: set[str] = set()
+        while page := self._listing_page(bucket, prefix, objects[-1].name if objects else None):
+            for obj in page:
+                # A marker that does not move on would list the same page forever
+                if obj.name in names:
+                    raise RuntimeError(
+                        f'The listing of bucket "{bucket}" gave the object "{obj.name}" twice.'
                     )
-                )
+                names.add(obj.name)
+                objects.append(obj)
                 if on_progress is not None and len(objects) % LISTING_PROGRESS_STEP == 0:
                     on_progress(len(objects))
-            if on_progress is not None:
-                on_progress(len(objects))
-            return objects
+        if on_progress is not None:
+            on_progress(len(objects))
+        return objects
 
-        return self._with_fresh_token_on_refusal(operation)
+    def _listing_page(self, bucket: str, prefix: str, marker: str | None) -> list[RemoteObject]:
+        """The objects that follow marker in the listing, or none at its end."""
+        where = "from the first object" if marker is None else f'after object "{marker}"'
+        request = f'listing of bucket "{bucket}" {where}'
+
+        def operation(client: Any) -> list[RemoteObject]:
+            response = client.get(
+                f"/v1/buckets/{bucket}",
+                params={"limit": LISTING_PAGE_SIZE, "marker": marker, "prefix": prefix or None},
+                timeout=self._timeout,
+            )
+            answer = response.json()
+            # The Data Proxy sends "objects" with every page, empty at the end
+            # of the listing, so an answer without it is not the end
+            if "objects" not in answer:
+                raise RuntimeError(f"The Data Proxy answered the {request} without its objects.")
+            return [
+                RemoteObject(
+                    name=obj["name"],
+                    bytes=int(obj["bytes"]),
+                    last_modified=obj["last_modified"],
+                    hash=obj["hash"],
+                    content_type=obj["content_type"],
+                )
+                for obj in answer["objects"]
+            ]
+
+        return self._send_for_listing(operation, request)
+
+    def _send_for_listing(self, operation: Callable[[Any], _T], request: str) -> _T:
+        """Run one request of a listing, which the error it ends with names as `request`."""
+        try:
+            return with_attempts(
+                lambda: self._with_fresh_token_on_refusal(operation),
+                self._attempts,
+                self._retry_wait,
+                self._sleep,
+            )
+        except Exception as error:
+            if is_auth_error(error) and isinstance(error, ClientHttpError):
+                # A 401 for a renewed token. request_error_message advises to
+                # log in again for the plain error, which would not help.
+                raise Unauthorized(request) from error
+            if not is_transient_error(error):
+                raise
+            raise _named_error(error, request) from error
 
     def object_count(self, bucket: str) -> int:
         """Number of objects of the bucket, from its stat record in one request."""
