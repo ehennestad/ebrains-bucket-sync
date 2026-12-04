@@ -43,17 +43,33 @@ def test_other_platforms_fall_back_to_dot_config_when_xdg_is_unset_or_empty():
     assert unset == empty == HOME / ".config" / "ebrains-bucket-sync"
 
 
-def test_the_environment_variable_names_the_folder_on_every_platform():
-    environ = {CONFIG_DIR_VARIABLE: "/custom", "XDG_CONFIG_HOME": "/xdg", "LOCALAPPDATA": "C:/l"}
+@pytest.mark.parametrize(
+    "platform, custom",
+    [
+        ("darwin", "/custom"),
+        ("linux", "/custom"),
+        ("win32", "C:/custom"),
+        ("win32", "C:\\custom"),
+        ("win32", "//server/share/custom"),
+    ],
+)
+def test_the_environment_variable_names_the_folder_on_every_platform(platform, custom):
+    environ = {CONFIG_DIR_VARIABLE: custom, "XDG_CONFIG_HOME": "/xdg", "LOCALAPPDATA": "C:/l"}
 
-    for platform in ("darwin", "win32", "linux"):
-        assert config_dir(platform=platform, environ=environ, home=HOME) == Path("/custom")
+    assert config_dir(platform=platform, environ=environ, home=HOME) == Path(custom)
 
 
+@pytest.mark.parametrize("platform", ["darwin", "linux", "win32"])
 @pytest.mark.parametrize("value", ["relative/config", "~/config"])
-def test_a_relative_environment_variable_is_refused(value):
+def test_a_relative_environment_variable_is_refused(platform, value):
     with pytest.raises(ValueError, match="EBRAINS_BUCKET_SYNC_CONFIG_DIR must be an absolute path"):
-        config_dir(platform="linux", environ={CONFIG_DIR_VARIABLE: value}, home=HOME)
+        config_dir(platform=platform, environ={CONFIG_DIR_VARIABLE: value}, home=HOME)
+
+
+@pytest.mark.parametrize("value", ["/config", "\\config", "C:config"])
+def test_windows_refuses_a_path_that_depends_on_the_current_drive_or_its_folder(value):
+    with pytest.raises(ValueError, match="must be an absolute path.*starts with a drive"):
+        config_dir(platform="win32", environ={CONFIG_DIR_VARIABLE: value}, home=HOME)
 
 
 def test_an_empty_environment_variable_is_ignored():

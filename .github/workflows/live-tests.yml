@@ -31,8 +31,20 @@ concurrency:
 
 jobs:
   live-tests:
-    name: Run live tests
-    runs-on: ubuntu-latest
+    name: Run live tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      # A failure on one system must not cancel the job of the other, which
+      # would leave its objects in the bucket. The jobs can run at once,
+      # since each test works below a folder of the bucket of its own.
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        # The scripts below are written for bash; the default shell on
+        # Windows is PowerShell.
+        shell: bash
     steps:
       - uses: actions/checkout@v6
       - uses: astral-sh/setup-uv@v10.3.3
@@ -45,7 +57,8 @@ jobs:
         # credentials flow, and reaches the tests as EBRAINS_BUCKET_SYNC_TOKEN,
         # which the package uses as it is. A run must finish within the
         # lifetime of the token, since a token from the environment is not
-        # renewed.
+        # renewed. It is printed without a line end, which is "\r\n" on
+        # Windows, where the shell would keep the "\r" as part of the token.
         env:
           OIDC_CLIENT_SECRET: ${{ secrets.OIDC_CLIENT_SECRET }}
         run: |
@@ -58,7 +71,7 @@ jobs:
             --data-urlencode client_id=ebrains-services-toolbox-matlab-ci \
             --data-urlencode "client_secret=$OIDC_CLIENT_SECRET" \
             https://iam.ebrains.eu/auth/realms/hbp/protocol/openid-connect/token \
-            | python3 -c 'import json, sys; print(json.load(sys.stdin)["access_token"])')
+            | uv run python -c 'import json, sys; print(json.load(sys.stdin)["access_token"], end="")')
           echo "::add-mask::$token"
           echo "EBRAINS_BUCKET_SYNC_TOKEN=$token" >> "$GITHUB_ENV"
 

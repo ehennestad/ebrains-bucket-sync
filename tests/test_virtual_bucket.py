@@ -37,7 +37,7 @@ def write_metadata_file(root, name, content):
     if isinstance(content, bytes):
         path.write_bytes(content)
     else:
-        path.write_text(content, encoding="utf-8")
+        path.write_text(content, encoding="utf-8", newline="")  # line ends as given
     return path
 
 

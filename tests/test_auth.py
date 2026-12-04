@@ -3,6 +3,7 @@
 import json
 import os
 import stat
+import sys
 import webbrowser
 from collections import deque
 
@@ -21,6 +22,10 @@ from ebrains_bucket_sync.auth import (
 WELL_KNOWN = "https://iam.example/realms/hbp/.well-known/openid-configuration"
 DEVICE_URL = "https://iam.example/device"
 TOKEN_URL = "https://iam.example/token"
+
+needs_file_modes = pytest.mark.skipif(
+    sys.platform == "win32", reason="Windows has no file mode that keeps other users out."
+)
 
 
 class Response:
@@ -134,7 +139,6 @@ def test_login_shows_the_link_polls_until_granted_and_stores_the_tokens(authenti
     stored = authenticator.store.load()
     assert stored.access_token == "access-1" and stored.refresh_token == "refresh-1"
     assert stored.access_expires_at == clock["now"] + 300
-    assert stat.S_IMODE(os.stat(authenticator.store.path).st_mode) == 0o600
 
 
 def test_login_opens_the_page_without_the_code_when_only_that_is_given(authenticator):
@@ -341,6 +345,7 @@ def test_logout_forgets_the_stored_login(authenticator, clock):
     assert authenticator.store.load() is None
 
 
+@needs_file_modes
 def test_tokens_are_written_to_a_private_file_despite_a_readable_leftover(tmp_path, monkeypatch):
     path = tmp_path / "tokens.json"
     leftover = tmp_path / "tokens.json.tmp"
