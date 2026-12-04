@@ -39,9 +39,11 @@ jobs:
       - run: uv sync --dev
       - run: uv run pytest
 
-  # macOS has a job of its own, with the newest Python, because its runners
-  # are scarce: GitHub cancels a job that gets no runner, and tests-passed
-  # accepts that result for this job only.
+  # macOS has a job of its own, with the newest Python, which tests-passed
+  # does not need: a failure shows as a check of its own and does not block
+  # a merge. macOS runners are scarce, and GitHub cancels a job that gets
+  # none only after about 15 minutes, which the required check would have
+  # to wait for.
   test-macos:
     runs-on: macos-latest
     steps:
@@ -55,15 +57,11 @@ jobs:
   # The one check the ruleset requires, so that adding a system or a Python
   # version to the matrix does not need a ruleset change. It must run even
   # when a job it needs fails, because a required check that is skipped
-  # counts as passed. A cancelled test-macos passes, since that is the result
-  # of a job that got no runner.
+  # counts as passed.
   tests-passed:
     if: always()
-    needs: [lint, test, test-macos]
+    needs: [lint, test]
     runs-on: ubuntu-latest
     steps:
-      - if: >-
-          needs.lint.result != 'success' ||
-          needs.test.result != 'success' ||
-          (needs.test-macos.result != 'success' && needs.test-macos.result != 'cancelled')
+      - if: needs.lint.result != 'success' || needs.test.result != 'success'
         run: exit 1
