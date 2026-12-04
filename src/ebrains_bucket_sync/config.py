@@ -46,7 +46,7 @@ def config_dir(
             is_absolute = PureWindowsPath(override).is_absolute()
             advice = (
                 " On Windows an absolute path starts with a drive or a network share, "
-                "as in C:\\config."
+                "as in C:\\Users\\me\\config."
             )
         else:
             is_absolute = PurePosixPath(override).is_absolute()
