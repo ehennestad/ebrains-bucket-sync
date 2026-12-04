@@ -22,9 +22,7 @@ jobs:
       fail-fast: false
       # Every Python version runs on Ubuntu. Windows runs the oldest and the
       # newest, since local.is_link uses os.path.isjunction where Python has
-      # it, from 3.12 on. macOS runs the newest only: its runners are
-      # scarce, and a job that gets none is cancelled, which fails
-      # tests-passed.
+      # it, from 3.12 on.
       matrix:
         os: [ubuntu-latest]
         python-version: ["3.10", "3.11", "3.12", "3.13"]
@@ -32,8 +30,6 @@ jobs:
           - os: windows-latest
             python-version: "3.10"
           - os: windows-latest
-            python-version: "3.13"
-          - os: macos-latest
             python-version: "3.13"
     steps:
       - uses: actions/checkout@v6
@@ -43,14 +39,31 @@ jobs:
       - run: uv sync --dev
       - run: uv run pytest
 
+  # macOS has a job of its own, with the newest Python, because its runners
+  # are scarce: GitHub cancels a job that gets no runner, and tests-passed
+  # accepts that result for this job only.
+  test-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v10.3.3
+        with:
+          python-version: "3.13"
+      - run: uv sync --dev
+      - run: uv run pytest
+
   # The one check the ruleset requires, so that adding a system or a Python
   # version to the matrix does not need a ruleset change. It must run even
   # when a job it needs fails, because a required check that is skipped
-  # counts as passed.
+  # counts as passed. A cancelled test-macos passes, since that is the result
+  # of a job that got no runner.
   tests-passed:
     if: always()
-    needs: [lint, test]
+    needs: [lint, test, test-macos]
     runs-on: ubuntu-latest
     steps:
-      - if: needs.lint.result != 'success' || needs.test.result != 'success'
+      - if: >-
+          needs.lint.result != 'success' ||
+          needs.test.result != 'success' ||
+          (needs.test-macos.result != 'success' && needs.test-macos.result != 'cancelled')
         run: exit 1
