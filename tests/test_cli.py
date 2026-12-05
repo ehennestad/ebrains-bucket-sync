@@ -263,6 +263,27 @@ def test_a_leading_tilde_of_a_folder_is_left_to_the_shell_elsewhere(runner, home
     assert "'~/buckets' does not exist" in result.output
 
 
+@pytest.fixture
+def marking_expanduser(monkeypatch):
+    """Replace os.path.expanduser by a function that marks the paths it is given."""
+    monkeypatch.setattr(os.path, "expanduser", lambda path: "expanded " + path)
+
+
+@pytest.mark.parametrize("path", ["~", "~/buckets", "~\\buckets"])
+def test_a_tilde_before_a_separator_is_expanded_on_windows(path, marking_expanduser, monkeypatch):
+    monkeypatch.setattr(cli, "IS_WINDOWS", True)
+
+    assert cli.LocalPath().convert(path, None, None) == "expanded " + path
+
+
+@pytest.mark.parametrize("name", ["~archive", "~$notes.ignore", "~archive/data"])
+def test_a_name_that_starts_with_a_tilde_is_not_expanded(name, marking_expanduser, monkeypatch):
+    """On Windows, os.path.expanduser reads "~archive" as the folder of a user named archive."""
+    monkeypatch.setattr(cli, "IS_WINDOWS", True)
+
+    assert cli.LocalPath().convert(name, None, None) == name
+
+
 def test_push_refuses_an_exclude_file_that_re_includes(runner, folder, fake_storage, tmp_path):
     write(folder, "a.txt", b"a")
     exclude_file = tmp_path / "dataset.ignore"

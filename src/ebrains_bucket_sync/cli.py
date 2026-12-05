@@ -71,13 +71,20 @@ class LocalPath(click.Path):
 
     A POSIX shell and PowerShell 7 replace an unquoted leading "~" before
     they start the command. Windows PowerShell 5.1 and cmd pass it on as
-    it is typed.
+    it is typed. Only "~" itself and a "~" before a separator are replaced:
+    os.path.expanduser reads any other name that starts with "~", such as
+    "~archive", as the profile folder of a user of that name.
     """
 
     def convert(self, value: Any, param: click.Parameter | None, ctx: click.Context | None) -> Any:
-        if IS_WINDOWS and isinstance(value, str):
+        if IS_WINDOWS and isinstance(value, str) and _starts_at_home(value):
             value = os.path.expanduser(value)
         return super().convert(value, param, ctx)
+
+
+def _starts_at_home(path: str) -> bool:
+    """Whether a path is "~" or starts with "~" and a separator."""
+    return path == "~" or path.startswith(("~/", "~\\"))
 
 
 @click.group(cls=TypedArgumentsGroup)
