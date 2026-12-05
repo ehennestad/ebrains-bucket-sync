@@ -10,7 +10,7 @@ The notable changes of each release. The GitHub release of a version carries the
 
 ### Fixed
 
-- The upload of each part of a multipart upload waits at most the storage's timeout, 120 seconds, instead of forever on a stalled connection. The timeout limits each connect and each read or write, not the upload of a part as a whole. `ebrains-storage` passes the timeout of `Bucket.upload` on to the part uploads, which `ebrains-drive` 0.7.0 sent without one (https://github.com/ehennestad/ebrains-bucket-sync/pull/60).
+- The upload of each part of a multipart upload waits at most the storage's timeout, 120 seconds, instead of forever on a stalled connection. The timeout limits each connect and each read or write, not the upload of a part as a whole. The upload of the file then fails with the timeout and is tried again as any upload that fails with a transient error, up to 3 times in all. For a file in a folder that can be written to, the next attempt goes on from the parts already sent. `ebrains-storage` passes the timeout of `Bucket.upload` on to the part uploads, which `ebrains-drive` 0.7.0 sent without one (https://github.com/ehennestad/ebrains-bucket-sync/pull/60).
 
 ## 0.3.0 (2026-12-05)
 
