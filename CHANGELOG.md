@@ -8,6 +8,10 @@ The notable changes of each release. The GitHub release of a version carries the
 
 - The package depends on `ebrains-storage` 0.9.0 in place of `ebrains-drive` 0.7.0. The library is the same one: its release 0.9.0 renamed the distribution to `ebrains-storage` and the import package to `ebrains_storage`. An upgrade with pip installs `ebrains-storage` and leaves an installed `ebrains-drive` in place, which the package no longer imports. Code that catches `ClientHttpError`, `Unauthorized` or `TokenExpired` from a sync has to import them from `ebrains_storage.exceptions`: next to `ebrains-drive` 0.8.0 or earlier, the classes of `ebrains_drive.exceptions` are other classes and no longer match. The package still needs one exact version of the library, and pip replaces another version of `ebrains-storage` in the same environment; pipx and uv avoid this (https://github.com/ehennestad/ebrains-bucket-sync/pull/60).
 
+### Fixed
+
+- The upload of each part of a multipart upload waits at most the storage's timeout, 120 seconds, instead of forever on a stalled connection. The timeout limits each connect and each read or write, not the upload of a part as a whole. `ebrains-storage` passes the timeout of `Bucket.upload` on to the part uploads, which `ebrains-drive` 0.7.0 sent without one (https://github.com/ehennestad/ebrains-bucket-sync/pull/60).
+
 ## 0.3.0 (2026-12-05)
 
 `push` and `pull` now show how far the listing of the bucket is and no longer end when one request of the listing fails, and on Windows an `--exclude` pattern reaches the command as it is typed. Existing commands keep working, except that on Windows the command no longer expands environment variables and wildcards in its arguments, as described under **Changed**.

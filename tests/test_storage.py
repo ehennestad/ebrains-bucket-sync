@@ -3,8 +3,10 @@
 import os
 import threading
 import time
+import warnings
 from types import SimpleNamespace
 
+import ebrains_storage.bucket
 import pytest
 import requests
 from ebrains_storage.exceptions import ClientHttpError, TokenExpired, Unauthorized
@@ -494,6 +496,51 @@ def test_small_files_go_as_a_handle_and_large_files_by_path(folder, monkeypatch)
         ("<handle>", "small.bin", {"timeout": 7}),
         (str(large), "large.bin", {"timeout": 7}),
     ]
+
+
+def test_every_request_of_a_multipart_upload_gets_the_timeout(folder, monkeypatch):
+    # The bucket is the Bucket of ebrains_storage itself, since the timeout
+    # has to pass through its upload to the requests of its multipart upload
+    part_size = 2
+    monkeypatch.setattr(storage_module, "EBRAINS_STORAGE_MULTIPART_THRESHOLD", part_size)
+    monkeypatch.setattr(ebrains_storage.bucket, "EBRAINS_STORAGE_MULTIPART_THRESHOLD", part_size)
+    monkeypatch.setattr(ebrains_storage.bucket, "EBRAINS_STORAGE_MULTIPART_CHUNK_SIZE", part_size)
+    large = write(folder, "large.bin", b"xyz")
+    client_requests = []
+    part_uploads = []
+
+    class Client:
+        def __init__(self, token):
+            self.buckets = SimpleNamespace(
+                get_bucket=lambda name: ebrains_storage.bucket.Bucket(self, name)
+            )
+
+        def put(self, url, **kwargs):
+            client_requests.append((url, kwargs.get("timeout")))
+            if url.endswith("/multipart"):
+                return SimpleNamespace(json=lambda: {"uploadId": "u"})
+            return SimpleNamespace(json=lambda: {"url": "https://store.example/part"})
+
+    class PartSession:
+        def put(self, url, **kwargs):
+            part_uploads.append((url, kwargs.get("timeout")))
+            return SimpleNamespace(raise_for_status=lambda: None, headers={"etag": '"e"'})
+
+    monkeypatch.setattr(ebrains_storage.bucket, "requests", SimpleNamespace(Session=PartSession))
+    storage = EbrainsDriveStorage(RecordingTokens(), client_factory=Client, timeout=7)
+
+    # multipart_upload names an argument it does not apply in a UserWarning
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        storage.upload("b", "large.bin", large)
+
+    assert client_requests == [
+        ("/v1/buckets/b/large.bin/multipart", 7),
+        ("/v1/buckets/b/large.bin/multipart/u/1", 7),
+        ("/v1/buckets/b/large.bin/multipart/u/2", 7),
+        ("/v1/buckets/b/large.bin/multipart/u", 7),
+    ]
+    assert part_uploads == [("https://store.example/part", 7), ("https://store.example/part", 7)]
 
 
 def set_mtime(path, seconds_from_now):
