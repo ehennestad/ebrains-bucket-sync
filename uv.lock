@@ -272,7 +272,7 @@ version = "0.3.0"
 source = { editable = "." }
 dependencies = [
     { name = "click" },
-    { name = "ebrains-drive" },
+    { name = "ebrains-storage" },
     { name = "pywebview" },
     { name = "requests" },
 ]
@@ -287,7 +287,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "click", specifier = ">=8.1" },
-    { name = "ebrains-drive", specifier = ">=0.7.0,<0.7.1" },
+    { name = "ebrains-storage", specifier = ">=0.9.0,<0.9.1" },
     { name = "pywebview", specifier = ">=6.2" },
     { name = "requests", specifier = ">=2.28" },
 ]
@@ -300,16 +300,16 @@ dev = [
 ]
 
 [[package]]
-name = "ebrains-drive"
-version = "0.7.0"
+name = "ebrains-storage"
+version = "0.9.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "requests" },
     { name = "tqdm" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/e2/89/8f9d7f6fe3182b5c64ae72a039f06b3fdeeffdd984016528949a548a1841/ebrains_drive-0.7.0.tar.gz", hash = "sha256:028a181bb114099d10ef09be40bc0626e254e3bdd99af9057bade885a9f1d5fa", size = 134957, upload-time = "2026-10-02T11:34:20.759Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/46/bf/68fed3504a7e67190a84173d89da41b7db2fae3aef47f31c7d558d48253a/ebrains_storage-0.9.0.tar.gz", hash = "sha256:117d246246c9e47620dc86dc24a02b766eb7b821effccd7dd83d0f350c4ee83c", size = 144320, upload-time = "2026-11-03T09:30:07.878Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ee/4f/2f8c63fbc5821165804d32ad52131219383090262aee09fda41d06125178/ebrains_drive-0.7.0-py3-none-any.whl", hash = "sha256:09fcd6811e6e26acdd39ec5dcaca7e54090ab4f3f07d304cd39e99a2b08e2635", size = 32564, upload-time = "2026-10-02T11:34:19.606Z" },
+    { url = "https://files.pythonhosted.org/packages/0e/33/74080f72a66a82a92bb09fef3ad84333f134663d69643cf6ff4d81e5f86e/ebrains_storage-0.9.0-py3-none-any.whl", hash = "sha256:ad5e8c9e8aa8f4596e5b006311a08dfeb3e10742481fcd4d75d8504a51ddaa95", size = 34623, upload-time = "2026-11-03T09:30:06.924Z" },
 ]
 
 [[package]]

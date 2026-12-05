@@ -1,13 +1,15 @@
-"""EbrainsDriveStorage against a stand-in for the ebrains_drive client."""
+"""EbrainsDriveStorage against a stand-in for the ebrains_storage client."""
 
 import os
 import threading
 import time
+import warnings
 from types import SimpleNamespace
 
+import ebrains_storage.bucket
 import pytest
 import requests
-from ebrains_drive.exceptions import ClientHttpError, TokenExpired, Unauthorized
+from ebrains_storage.exceptions import ClientHttpError, TokenExpired, Unauthorized
 
 import ebrains_bucket_sync.storage as storage_module
 from ebrains_bucket_sync import SyncOptions, sync_to_bucket
@@ -139,7 +141,7 @@ class ListingServer:
 
     failures holds, by marker (None for the first page), the errors that the
     requests for that page end with, in order, before one succeeds. What the
-    clients raise is what the client of ebrains_drive raises: ClientHttpError
+    clients raise is what the client of ebrains_storage raises: ClientHttpError
     for a status, TokenExpired for a token past its time, and the errors of
     requests.
     """
@@ -450,7 +452,7 @@ def test_token_is_renewed_once_when_parallel_uploads_are_refused(folder):
 
 
 def test_requests_of_the_client_get_the_timeout_unless_given_one(monkeypatch):
-    # ebrains_drive lists a bucket and asks for signed URLs through its
+    # ebrains_storage lists a bucket and asks for signed URLs through its
     # client's session without a timeout, which would hang on a stalled
     # connection
     class Client:
@@ -481,7 +483,7 @@ def test_other_errors_are_not_retried_with_a_new_token():
 
 
 def test_small_files_go_as_a_handle_and_large_files_by_path(folder, monkeypatch):
-    monkeypatch.setattr(storage_module, "EBRAINS_DRIVE_MULTIPART_THRESHOLD", 2)
+    monkeypatch.setattr(storage_module, "EBRAINS_STORAGE_MULTIPART_THRESHOLD", 2)
     small = write(folder, "small.bin", b"x")
     large = write(folder, "large.bin", b"xyz")
     storage = EbrainsDriveStorage(RecordingTokens(), client_factory=FakeClient, timeout=7)
@@ -496,13 +498,124 @@ def test_small_files_go_as_a_handle_and_large_files_by_path(folder, monkeypatch)
     ]
 
 
+class MultipartStore:
+    """Stand-ins for what the Bucket of ebrains_storage sends a multipart upload through.
+
+    client_requests holds the URL and the timeout of each request through
+    the client, part_uploads those of each upload of a part, and completed
+    the parts the upload was completed with. part_errors holds the error
+    that an upload of a part ends with, by the number of that upload,
+    counted from 1 over all uploads.
+    """
+
+    def __init__(self):
+        self.client_requests = []
+        self.part_uploads = []
+        self.part_errors = {}
+        self.completed = None
+
+    def client(self, token):
+        client = SimpleNamespace(put=self._put)
+        client.buckets = SimpleNamespace(
+            get_bucket=lambda name: ebrains_storage.bucket.Bucket(client, name)
+        )
+        return client
+
+    def session(self):
+        return SimpleNamespace(put=self._put_part)
+
+    def _put(self, url, **kwargs):
+        self.client_requests.append((url, kwargs.get("timeout")))
+        if url.endswith("/multipart"):
+            return SimpleNamespace(json=lambda: {"uploadId": "u"})
+        if "json" in kwargs:
+            self.completed = dict(kwargs["json"])
+        return SimpleNamespace(json=lambda: {"url": "https://store.example/part"})
+
+    def _put_part(self, url, **kwargs):
+        self.part_uploads.append((url, kwargs.get("timeout")))
+        error = self.part_errors.get(len(self.part_uploads))
+        if error is not None:
+            raise error
+        return SimpleNamespace(raise_for_status=lambda: None, headers={"etag": '"e"'})
+
+
+@pytest.fixture
+def multipart_store(monkeypatch):
+    """A MultipartStore below the Bucket of ebrains_storage itself, with parts of 2 bytes.
+
+    The bucket is the one of the library, since the timeout has to pass
+    through its upload to the requests of its multipart upload.
+    """
+    part_size = 2
+    monkeypatch.setattr(storage_module, "EBRAINS_STORAGE_MULTIPART_THRESHOLD", part_size)
+    monkeypatch.setattr(ebrains_storage.bucket, "EBRAINS_STORAGE_MULTIPART_THRESHOLD", part_size)
+    monkeypatch.setattr(ebrains_storage.bucket, "EBRAINS_STORAGE_MULTIPART_CHUNK_SIZE", part_size)
+    store = MultipartStore()
+    monkeypatch.setattr(ebrains_storage.bucket, "requests", SimpleNamespace(Session=store.session))
+    return store
+
+
+def test_every_request_of_a_multipart_upload_gets_the_timeout(folder, multipart_store):
+    large = write(folder, "large.bin", b"xyz")
+    storage = EbrainsDriveStorage(
+        RecordingTokens(), client_factory=multipart_store.client, timeout=7
+    )
+
+    # multipart_upload names an argument it does not apply in a UserWarning
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        storage.upload("b", "large.bin", large)
+
+    assert multipart_store.client_requests == [
+        ("/v1/buckets/b/large.bin/multipart", 7),
+        ("/v1/buckets/b/large.bin/multipart/u/1", 7),
+        ("/v1/buckets/b/large.bin/multipart/u/2", 7),
+        ("/v1/buckets/b/large.bin/multipart/u", 7),
+    ]
+    assert multipart_store.part_uploads == [
+        ("https://store.example/part", 7),
+        ("https://store.example/part", 7),
+    ]
+
+
+def test_a_part_upload_that_times_out_fails_the_upload_and_the_next_one_resumes(
+    folder, multipart_store
+):
+    large = write(folder, "large.bin", b"xyz")
+    manifest = storage_module.multipart_manifest_path(large)
+    multipart_store.part_errors[2] = requests.ReadTimeout("The store did not answer.")
+    storage = EbrainsDriveStorage(
+        RecordingTokens(), client_factory=multipart_store.client, timeout=7
+    )
+
+    with pytest.raises(requests.ReadTimeout) as raised:
+        storage.upload("b", "large.bin", large)
+
+    # The engine tries an upload again when its error is transient
+    assert is_transient_error(raised.value)
+    assert manifest.is_file()
+    n_requests_of_first_upload = len(multipart_store.client_requests)
+
+    storage.upload("b", "large.bin", large)
+
+    # The second upload sends the part that failed under the id of the first,
+    # and completes the upload with both parts
+    assert multipart_store.client_requests[n_requests_of_first_upload:] == [
+        ("/v1/buckets/b/large.bin/multipart/u/2", 7),
+        ("/v1/buckets/b/large.bin/multipart/u", 7),
+    ]
+    assert multipart_store.completed == {"1": "e", "2": "e"}
+    assert not manifest.exists()
+
+
 def set_mtime(path, seconds_from_now):
     moment = time.time_ns() + int(seconds_from_now * 1e9)
     os.utime(path, ns=(moment, moment))
 
 
 def upload_large(folder, monkeypatch, name="large.bin"):
-    monkeypatch.setattr(storage_module, "EBRAINS_DRIVE_MULTIPART_THRESHOLD", 2)
+    monkeypatch.setattr(storage_module, "EBRAINS_STORAGE_MULTIPART_THRESHOLD", 2)
     storage = EbrainsDriveStorage(RecordingTokens(), client_factory=FakeClient)
     storage.upload("b", name, folder / name)
     return storage._buckets["b"]
@@ -618,7 +731,7 @@ def test_delete_uses_the_bucket_api_path():
     ],
 )
 def test_object_names_are_encoded_in_urls(folder, monkeypatch, object_name, url_path):
-    monkeypatch.setattr(storage_module, "EBRAINS_DRIVE_MULTIPART_THRESHOLD", 2)
+    monkeypatch.setattr(storage_module, "EBRAINS_STORAGE_MULTIPART_THRESHOLD", 2)
     small = write(folder, "small.bin", b"x")
     large = write(folder, "large.bin", b"xyz")
     storage = EbrainsDriveStorage(RecordingTokens(), client_factory=FakeClient)

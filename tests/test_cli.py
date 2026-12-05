@@ -8,7 +8,7 @@ import click
 import jsonschema
 import pytest
 from click.testing import CliRunner
-from ebrains_drive.exceptions import ClientHttpError
+from ebrains_storage.exceptions import ClientHttpError
 
 from ebrains_bucket_sync import cli, engine
 from ebrains_bucket_sync.model import FileEntry
@@ -568,7 +568,7 @@ def test_pull_into_a_folder_that_cannot_be_created_is_an_error(runner, tmp_path,
 
 
 def test_a_request_the_data_proxy_refuses_is_an_error(runner, folder, fake_storage, monkeypatch):
-    # ebrains_drive raises a plain Exception for a bucket that does not exist
+    # ebrains_storage raises a plain Exception for a bucket that does not exist
     def refuse(bucket, prefix):
         raise ClientHttpError(404, "Expected (200,), but got 404")
 

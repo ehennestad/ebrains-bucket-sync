@@ -64,4 +64,4 @@ uv tool upgrade ebrains-bucket-sync
 
 **`error: externally-managed-environment` from pip.** Some Python installations, such as Homebrew's Python on macOS and the system Python on Debian and Ubuntu, do not let pip install packages into them. Install with pipx instead, or into a virtual environment.
 
-**pip replaces your version of `ebrains-drive`.** `ebrains-bucket-sync` needs `ebrains-drive` 0.7.0 exactly. Installed with pip into an environment that has another version, it replaces that version for everything else in the environment. pipx and uv avoid this, since the program gets an environment of its own.
+**pip replaces your version of `ebrains-storage`.** `ebrains-bucket-sync` needs `ebrains-storage` 0.9.0 exactly. Installed with pip into an environment that has another version, it replaces that version for everything else in the environment. That includes code that imports `ebrains_drive` from `ebrains-drive` 0.9.0, which holds no code of its own and installs `ebrains-storage`. `ebrains-drive` 0.8.0 and earlier is a separate package, and pip leaves it as it is. pipx and uv avoid this, since the program gets an environment of its own.
