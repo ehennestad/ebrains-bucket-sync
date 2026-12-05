@@ -284,6 +284,27 @@ def test_a_name_that_starts_with_a_tilde_is_not_expanded(name, marking_expanduse
     assert cli.LocalPath().convert(name, None, None) == name
 
 
+def all_parameters(command, command_names=()):
+    """Each parameter of a command and of the commands below it, named with the commands above."""
+    for parameter in command.params:
+        yield " ".join((*command_names, parameter.name)), parameter
+    if isinstance(command, click.Group):
+        for name, subcommand in command.commands.items():
+            yield from all_parameters(subcommand, (*command_names, name))
+
+
+def test_every_path_parameter_is_a_local_path():
+    """A click.Path that is not a LocalPath leaves a leading "~" as it is typed on Windows."""
+    path_types = {
+        name: parameter.type
+        for name, parameter in all_parameters(cli.main)
+        if isinstance(parameter.type, click.Path)
+    }
+
+    assert path_types, "No command has a path parameter."
+    assert [name for name, kind in path_types.items() if not isinstance(kind, cli.LocalPath)] == []
+
+
 def test_push_refuses_an_exclude_file_that_re_includes(runner, folder, fake_storage, tmp_path):
     write(folder, "a.txt", b"a")
     exclude_file = tmp_path / "dataset.ignore"
