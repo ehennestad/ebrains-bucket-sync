@@ -69,11 +69,12 @@ class UnexpandedArgumentsGroup(click.Group):
 class LocalPath(click.Path):
     """A folder or file of the computer, in which a leading "~" is the home folder on Windows.
 
-    A POSIX shell and PowerShell 7 replace an unquoted leading "~" before
-    they start the command. Windows PowerShell 5.1 and cmd pass it on as
-    it is typed. Only "~" itself and a "~" before a separator are replaced:
-    os.path.expanduser reads any other name that starts with "~", such as
-    "~archive", as the profile folder of a user of that name.
+    A POSIX shell and PowerShell 7.6 or later replace an unquoted leading
+    "~" before they start the command. Older PowerShell versions, Windows
+    PowerShell 5.1 and cmd can pass it on as it is typed. Only "~" itself
+    and a "~" before a separator are replaced: os.path.expanduser reads any
+    other name that starts with "~", such as "~archive", as the profile
+    folder of a user of that name.
     """
 
     def convert(self, value: Any, param: click.Parameter | None, ctx: click.Context | None) -> Any:
