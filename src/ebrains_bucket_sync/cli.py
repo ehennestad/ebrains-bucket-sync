@@ -49,7 +49,7 @@ def make_storage() -> BucketStorage:
     return EbrainsDriveStorage(make_authenticator())
 
 
-class TypedArgumentsGroup(click.Group):
+class UnexpandedArgumentsGroup(click.Group):
     """A group whose commands get the arguments of the command line as they are typed.
 
     On Windows, click by default changes the arguments it reads from the
@@ -87,7 +87,7 @@ def _starts_at_home(path: str) -> bool:
     return path == "~" or path.startswith(("~/", "~\\"))
 
 
-@click.group(cls=TypedArgumentsGroup)
+@click.group(cls=UnexpandedArgumentsGroup)
 @click.version_option(package_name="ebrains-bucket-sync")
 def main() -> None:
     """Sync local folders with EBRAINS Data Proxy buckets."""
