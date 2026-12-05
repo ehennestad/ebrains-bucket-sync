@@ -59,7 +59,7 @@ notes/
 *.tmp
 ```
 
-A pattern without `/` leaves out the files and folders of that name in every folder. A pattern with `/`, such as `sub-01/scratch`, is matched from the root of the dataset folder. Pass the file to every command with `--exclude-from dataset.ignore`.
+A pattern without `/` leaves out the files and folders of that name in every folder. A pattern with `/` in front of it or inside it, such as `sub-01/scratch`, is matched from the root of the dataset folder. A `/` at the end is ignored, so `notes/` leaves out every folder named `notes`, and a file of that name too. Pass the file to every command with `--exclude-from dataset.ignore`.
 
 `--exclude PATTERN` gives one pattern on the command line and may be repeated. Quote a pattern that holds `*` or `?`, so that the shell passes it on as it is typed:
 
@@ -85,7 +85,7 @@ Syncing "my-dataset" to bucket "my-bucket".
   [dry-run] Upload sub-02/ses-01/imaging.tif (new)
 ```
 
-The second line names the folder, the bucket and, with `--prefix`, the folder of the bucket. The third line is the summary: the number and total size of the files to upload, the number of objects to delete, which is 0 without `--delete`, and the number of files the bucket already has unchanged. Each line below it names one object as it will be called in the bucket, with the reason for its upload in parentheses:
+The line that starts with `Syncing` names the folder, the bucket and, with `--prefix`, the folder of the bucket. The line after it is the summary: the number and total size of the files to upload, the number of objects to delete, which is 0 without `--delete`, and the number of files the bucket already has unchanged. Each line below it names one object as it will be called in the bucket, with the reason for its upload in parentheses:
 
 | Reason | Meaning |
 | --- | --- |
@@ -97,11 +97,11 @@ The second line names the folder, the bucket and, with `--prefix`, the folder of
 
 Read the object names before uploading. Do not run the upload when:
 
-- **Nearly every file is `new`, and the bucket already holds most of the dataset.** The folder or the prefix is wrong, and the upload would put a second copy of every file in another place in the bucket. With the folder above the dataset folder as `LOCAL_FOLDER`, every object name starts with `my-dataset/`. With a missing or mistyped `--prefix`, the second line does not name the folder of the bucket that the dataset is in.
+- **Nearly every file is `new`, and the bucket already holds most of the dataset.** The folder or the prefix is wrong, and the upload would put a second copy of every file in another place in the bucket. With the folder above the dataset folder as `LOCAL_FOLDER`, every object name starts with `my-dataset/`. With a missing or mistyped `--prefix`, the `Syncing` line does not name the folder of the bucket that the dataset is in.
 - **The object names do not have the folders you expect in front of them**, for example `ses-01/imaging.tif` in place of `sub-01/ses-01/imaging.tif`. `LOCAL_FOLDER` is then a folder inside the dataset.
 - **The list holds files that are not data**, such as `.DS_Store` or `dataset.ignore`. Add a pattern for them, or move the file out of the dataset folder.
 
-A line such as `4 object(s) of the bucket are not in the folder and are kept.` says that the bucket holds objects that no file of the folder corresponds to. That is expected when the bucket holds other data below the same prefix, and a sign of a wrong folder or prefix when it should hold this dataset alone. The objects are left as they are.
+A line such as `4 object(s) of the bucket are not in the folder and are kept. Use --delete to delete them.` says that the bucket holds objects that no file of the folder corresponds to. That is expected when the bucket holds other data below the same prefix, and a sign of a wrong folder or prefix when it should hold this dataset alone. The objects are left as they are. [Do not use `--delete` for an upload](#do-not-use---delete-for-an-upload) says what the option the line names does.
 
 On a first upload to an empty bucket, or to a prefix nothing has been uploaded to, every file is `new`.
 
@@ -152,7 +152,7 @@ The exit status of the command says the same to a script. It is `$?` in a POSIX 
 | --- | --- |
 | 0 | Every planned file was uploaded. |
 | 1 | The upload is incomplete. At least one file failed while the others were uploaded, or the command stopped with an error, such as a bucket that does not exist. |
-| 2 | The command stopped before it changed anything: an option was mistyped, or the planned deletions of a run with `--delete` look like a mistake. |
+| 2 | The command stopped before it changed anything, for example because an option was mistyped, the folder does not exist, or the planned deletions of a run with `--delete` look like a mistake. |
 
 ### Run the command again
 
