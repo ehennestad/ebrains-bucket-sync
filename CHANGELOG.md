@@ -2,17 +2,38 @@
 
 The notable changes of each release. The GitHub release of a version carries the same text.
 
-## Unreleased
+## 0.3.0 (2026-12-05)
+
+`push` and `pull` now show how far the listing of the bucket is and no longer end when one request of the listing fails, and on Windows an `--exclude` pattern reaches the command as it is typed. Existing commands keep working, except that on Windows the command no longer expands environment variables and wildcards in its arguments, as described under **Changed**.
 
 ### Added
 
-- `push` and `pull` print to the error stream that the bucket is being listed, and the number of objects listed so far every 1,000 objects and at the end. `--quiet` leaves these lines out. `sync_to_bucket` and `sync_from_bucket` emit a `listing` event for them, before `planned` (https://github.com/ehennestad/ebrains-bucket-sync/issues/48).
+- `push` and `pull` print to the error stream that the bucket is being listed, and the number of objects listed so far every 1,000 objects and at the end. `--quiet` leaves these lines out. `sync_to_bucket` and `sync_from_bucket` emit a `listing` event for them, before `planned`, so an `on_event` handler that takes the first event for `planned` has to check `kind` (https://github.com/ehennestad/ebrains-bucket-sync/issues/48, https://github.com/ehennestad/ebrains-bucket-sync/pull/49).
+
+### Changed
+
+- On Windows, the command no longer expands environment variables (`%NAME%`, `$NAME`) in its arguments, or wildcards in an argument that names a folder or file of the computer. They are left to the shell, so `%USERPROFILE%\data` typed in PowerShell is not found. A leading `~` in such an argument is still the home folder, where Windows PowerShell 5.1 and cmd pass it on as typed; a name that only starts with `~`, such as `~archive`, is no longer read as the profile folder of another user (https://github.com/ehennestad/ebrains-bucket-sync/pull/56).
 
 ### Fixed
 
-- A failed request no longer ends the listing of a bucket in `push`, `pull` and `browse`. A page of the listing that fails with a server error, a timeout or a lost connection is requested again, up to 3 times in all, and the error after the last attempt names the bucket and the object the page follows. A token that expires during the listing is renewed each time, and the listing goes on from the last object instead of starting again from the first. `EbrainsDriveStorage` takes `attempts`, `retry_wait` and `sleep` for this (https://github.com/ehennestad/ebrains-bucket-sync/issues/53).
+- A failed request no longer ends the listing of a bucket in `push`, `pull` and `browse`. A page of the listing that fails with a server error, a timeout or a lost connection is requested again, up to 3 times in all, and the error after the last attempt names the bucket and the object the page follows. A token that expires during the listing is renewed each time, and the listing goes on from the last object instead of starting again from the first. A page answered without its `objects` is an error that names the request; `Bucket.ls` of `ebrains_drive` read such an answer as the end of the listing, which gave a partial list. `EbrainsDriveStorage` takes `attempts`, `retry_wait` and `sleep` for the attempts (https://github.com/ehennestad/ebrains-bucket-sync/issues/53, https://github.com/ehennestad/ebrains-bucket-sync/pull/54).
 - On Windows, `EBRAINS_BUCKET_SYNC_CONFIG_DIR` is refused when it has no drive, such as `\config`, in every Python version. With Python 3.10 to 3.12 such a path was accepted and read against the current drive of each process (https://github.com/ehennestad/ebrains-bucket-sync/pull/55).
-- On Windows, the arguments of a command reach it as they are typed. Click expanded them the way a POSIX shell does, quoted or not, against the files of the folder the command was run from: `--exclude "*.tmp"` became the names of the files there that end in `.tmp`, which left out only that name when there was one and stopped the command with `Got unexpected extra argument` when there were several, and `--exclude "~$*"` became a path below `C:\Users`. Patterns read with `--exclude-from` were not affected. A leading `~` in an argument that names a folder or file of the computer is still the home folder on Windows, where Windows PowerShell 5.1 and cmd pass it on as typed; a name that only starts with `~`, such as `~archive`, is no longer read as the profile folder of another user. Environment variables in an argument (`%NAME%`, `$NAME`), and wildcards in an argument that names a folder or file, are no longer expanded by the command on Windows: they are left to the shell, so `%USERPROFILE%\data` typed in PowerShell is not found (https://github.com/ehennestad/ebrains-bucket-sync/pull/56).
+- On Windows, the arguments of a command reach it as they are typed. Click expanded them the way a POSIX shell does, quoted or not, against the files of the folder the command was run from: `--exclude "*.tmp"` became the names of the files there that end in `.tmp`, which left out only that name when there was one and stopped the command with `Got unexpected extra argument` when there were several, and `--exclude "~$*"` became a path below `C:\Users`. Patterns read with `--exclude-from` were not affected (https://github.com/ehennestad/ebrains-bucket-sync/pull/56).
+
+### Documentation
+
+- `docs/upload-a-dataset.md` goes through one upload of a dataset folder with `push`, from installing the program to checking that every file arrived, and the README links to it (https://github.com/ehennestad/ebrains-bucket-sync/issues/52, https://github.com/ehennestad/ebrains-bucket-sync/pull/57).
+- The header of `templates/dataset.ignore` says which patterns are matched from the root of the synced folder: those with a `/` in front of them or inside them. A trailing `/` is ignored (https://github.com/ehennestad/ebrains-bucket-sync/pull/47).
+- The README shows the virtual bucket browser (https://github.com/ehennestad/ebrains-bucket-sync/pull/50).
+
+### Spec
+
+- `spec/README.md` states that on Windows a path without a drive or a network share, such as `\config`, and a path relative to the folder of its drive, such as `C:config`, are relative paths, which `EBRAINS_BUCKET_SYNC_CONFIG_DIR` refuses (https://github.com/ehennestad/ebrains-bucket-sync/pull/55).
+
+### Internal
+
+- The unit tests run on Ubuntu, Windows and macOS, and the live tests on Ubuntu and Windows (https://github.com/ehennestad/ebrains-bucket-sync/pull/55).
+- The workflows use releases of `actions/checkout` and `astral-sh/setup-uv` that run on Node.js 24 (https://github.com/ehennestad/ebrains-bucket-sync/pull/40).
 
 ## 0.2.0 (2026-11-03)
 
