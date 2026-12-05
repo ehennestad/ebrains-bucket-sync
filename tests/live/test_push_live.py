@@ -9,8 +9,8 @@ import uuid
 import pytest
 
 from ebrains_bucket_sync import (
+    DataProxyStorage,
     DeviceFlowAuthenticator,
-    EbrainsDriveStorage,
     SyncOptions,
     sync_to_bucket,
 )
@@ -26,7 +26,7 @@ pytestmark = [
 
 @pytest.fixture
 def storage():
-    return EbrainsDriveStorage(DeviceFlowAuthenticator())
+    return DataProxyStorage(DeviceFlowAuthenticator())
 
 
 @pytest.fixture

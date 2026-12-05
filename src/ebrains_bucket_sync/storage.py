@@ -11,6 +11,7 @@ import os
 import tempfile
 import threading
 import time
+import warnings
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Protocol, TypeVar
@@ -25,6 +26,11 @@ from .model import DownloadProgress, RemoteObject
 from .paths import MULTIPART_MANIFEST_SUFFIX
 
 _T = TypeVar("_T")
+
+FORMER_STORAGE_NAME = "EbrainsDriveStorage"
+"""The name DataProxyStorage had while the library it uses was called ebrains_drive.
+The name is still importable from this module and from the package, with a
+DeprecationWarning."""
 
 LISTING_PAGE_SIZE = 100
 """Objects asked for in one request of a listing. The gateway of the Data Proxy
@@ -203,7 +209,7 @@ def object_url_path(object_name: str) -> str:
     return quote(object_name, safe="/")
 
 
-class EbrainsDriveStorage:
+class DataProxyStorage:
     """BucketStorage over the Data Proxy, through ebrains_storage.
 
     A request refused for its token is sent once more with a fresh token
@@ -480,3 +486,24 @@ class EbrainsDriveStorage:
             if not is_auth_error(error):
                 raise
         return operation(self._renewed_client(client))
+
+
+def former_storage_class(module_name: str, name: str) -> type[DataProxyStorage]:
+    """DataProxyStorage for its former name, with a DeprecationWarning; for a module's __getattr__.
+
+    Any other name raises the AttributeError of a module that lacks it. The
+    warning points to the code that asked the module for the name.
+    """
+    if name != FORMER_STORAGE_NAME:
+        raise AttributeError(f"module {module_name!r} has no attribute {name!r}")
+    warnings.warn(
+        f"Use DataProxyStorage. {FORMER_STORAGE_NAME} is its former name and will be removed "
+        "in a later release.",
+        DeprecationWarning,
+        stacklevel=3,
+    )
+    return DataProxyStorage
+
+
+def __getattr__(name: str) -> Any:
+    return former_storage_class(__name__, name)

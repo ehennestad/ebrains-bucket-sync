@@ -63,7 +63,7 @@ download."""
 
 
 class BucketStorage(Protocol):
-    """What the engine needs from a bucket. storage.EbrainsDriveStorage is the real one."""
+    """What the engine needs from a bucket. storage.DataProxyStorage is the real one."""
 
     def list_objects(self, bucket: str, prefix: str) -> list[RemoteObject]:
         """Every object whose name starts with prefix."""

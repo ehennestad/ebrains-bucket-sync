@@ -25,7 +25,7 @@ from typing import Any
 
 import pytest
 
-from ebrains_bucket_sync import DeviceFlowAuthenticator, EbrainsDriveStorage
+from ebrains_bucket_sync import DataProxyStorage, DeviceFlowAuthenticator
 from ebrains_bucket_sync.browser import Host, VirtualBucket
 from ebrains_bucket_sync.model import BucketStorage, FileEntry
 from ebrains_bucket_sync.remote import list_remote_files
@@ -49,8 +49,8 @@ time of its object, the tolerance of the sync contract."""
 
 
 @pytest.fixture
-def storage() -> EbrainsDriveStorage:
-    return EbrainsDriveStorage(DeviceFlowAuthenticator())
+def storage() -> DataProxyStorage:
+    return DataProxyStorage(DeviceFlowAuthenticator())
 
 
 def make_prefix(stem: str) -> str:

@@ -93,14 +93,14 @@ A push of a virtual bucket is refused unless the bucket and `--prefix` are the o
 
 ```python
 from ebrains_bucket_sync import (
+    DataProxyStorage,
     DeviceFlowAuthenticator,
-    EbrainsDriveStorage,
     SyncOptions,
     sync_from_bucket,
     sync_to_bucket,
 )
 
-storage = EbrainsDriveStorage(DeviceFlowAuthenticator())
+storage = DataProxyStorage(DeviceFlowAuthenticator())
 results = sync_to_bucket(
     "results", "my-bucket", storage, SyncOptions(prefix="results", delete=True)
 )
