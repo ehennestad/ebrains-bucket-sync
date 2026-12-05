@@ -13,7 +13,7 @@ The MATLAB toolbox receives its downloads under the same suffix, so that each
 tool recognises the leftovers of the other in a folder both sync."""
 
 MULTIPART_MANIFEST_SUFFIX = ".multipart_manifest.json"
-"""ebrains_drive keeps the progress of a multipart upload of a file in a
+"""ebrains_storage keeps the progress of a multipart upload of a file in a
 file of this name next to it, and resumes from it."""
 
 TRANSFER_LEFTOVER_SUFFIXES = (DOWNLOAD_PART_SUFFIX, MULTIPART_MANIFEST_SUFFIX)
@@ -46,7 +46,7 @@ def is_transfer_leftover(path: str) -> bool:
     """Whether a path is the file a transfer keeps next to its target.
 
     Such a file ends in ".sync-part", the file a download is received in,
-    or ".multipart_manifest.json", the manifest ebrains_drive keeps next to
+    or ".multipart_manifest.json", the manifest ebrains_storage keeps next to
     a file during a multipart upload. Neither holds data of its own, and a
     process killed during the transfer leaves it behind, so these paths are
     left out of both sides of every sync, before any exclude pattern, and

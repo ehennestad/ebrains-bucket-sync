@@ -17,11 +17,12 @@ classifiers = [
   "Topic :: System :: Archiving :: Mirroring",
 ]
 dependencies = [
-  # storage.object_url_path passes ebrains_drive percent-encoded object names,
-  # which relies on ebrains_drive putting them into URLs as given. A release
-  # that encodes them itself (HumanBrainProject/ebrains-storage#60) would encode
-  # them twice, so newer versions need that encoding removed first.
-  "ebrains-drive>=0.7.0,<0.7.1",
+  # storage.object_url_path percent-encodes object names before it hands them
+  # to ebrains_storage, so the library must put a name into a URL as given. A
+  # release that encodes names itself (HumanBrainProject/ebrains-storage#60)
+  # would encode them twice, so the upper bound moves only to a release whose
+  # handling of names has been checked against object_url_path.
+  "ebrains-storage>=0.9.0,<0.9.1",
   "requests>=2.28",
   "click>=8.1",
   # The window of the virtual bucket browser (the browse command)

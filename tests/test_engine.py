@@ -4,7 +4,7 @@ import sys
 import time
 
 import pytest
-from ebrains_drive.exceptions import ClientHttpError, TokenExpired, Unauthorized
+from ebrains_storage.exceptions import ClientHttpError, TokenExpired, Unauthorized
 
 import ebrains_bucket_sync.local as local_module
 from ebrains_bucket_sync.auth import AuthError

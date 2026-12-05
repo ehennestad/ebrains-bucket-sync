@@ -1,6 +1,6 @@
-"""Access to Data Proxy buckets through the ebrains_drive package.
+"""Access to Data Proxy buckets through the ebrains_storage package.
 
-This is the only module that imports ebrains_drive. The engine talks to a
+This is the only module that imports ebrains_storage. The engine talks to a
 model.BucketStorage, so tests use an in-memory one, and a change in the
 library's interface stays contained here.
 """
@@ -17,9 +17,9 @@ from typing import Any, Protocol, TypeVar
 from urllib.parse import quote
 
 import requests
-from ebrains_drive import BucketApiClient
-from ebrains_drive.exceptions import ClientHttpError, TokenExpired, Unauthorized
-from ebrains_drive.utils import EBRAINS_DRIVE_MULTIPART_THRESHOLD
+from ebrains_storage import BucketApiClient
+from ebrains_storage.exceptions import ClientHttpError, TokenExpired, Unauthorized
+from ebrains_storage.utils import EBRAINS_STORAGE_MULTIPART_THRESHOLD
 
 from .model import DownloadProgress, RemoteObject
 from .paths import MULTIPART_MANIFEST_SUFFIX
@@ -43,7 +43,7 @@ DOWNLOAD_CHUNK_SIZE = 1024 * 1024
 class _SessionWithTimeout(requests.Session):
     """A session whose requests wait at most `timeout` seconds unless told otherwise.
 
-    ebrains_drive sends the listing of a bucket, the lookup of a bucket
+    ebrains_storage sends the listing of a bucket, the lookup of a bucket
     and the requests for signed URLs through the session of its client
     without a timeout, so a stalled connection would hang the sync
     forever. The client's session is replaced with this one right after
@@ -87,7 +87,7 @@ def is_auth_error(error: BaseException) -> bool:
 def request_error_message(error: BaseException) -> str | None:
     """What to tell the user about a request the Data Proxy refused, or None for another error.
 
-    ebrains_drive raises ClientHttpError, a plain Exception that carries
+    ebrains_storage raises ClientHttpError, a plain Exception that carries
     its text in `message` rather than in str(), for a status it did not
     expect, and Unauthorized or TokenExpired for a 401. A command reports
     these as errors rather than tracebacks.
@@ -150,14 +150,14 @@ def _named_error(error: Exception, request: str) -> Exception:
 
 
 def multipart_manifest_path(local_path: Path) -> Path:
-    """The manifest ebrains_drive keeps next to a file during a multipart upload."""
+    """The manifest ebrains_storage keeps next to a file during a multipart upload."""
     return Path(f"{local_path}{MULTIPART_MANIFEST_SUFFIX}")
 
 
 def discard_stale_manifest(local_path: Path) -> None:
     """Delete the multipart manifest of a file that changed after it was written.
 
-    ebrains_drive resumes an upload from the manifest without checking the
+    ebrains_storage resumes an upload from the manifest without checking the
     file, so a resume after a change would join the parts of the old file
     to the rest of the new one. The manifest is rewritten after every part,
     so a file changed after it was last written must be uploaded anew.
@@ -204,7 +204,7 @@ def object_url_path(object_name: str) -> str:
 
 
 class EbrainsDriveStorage:
-    """BucketStorage over the Data Proxy, through ebrains_drive.
+    """BucketStorage over the Data Proxy, through ebrains_storage.
 
     A request refused for its token is sent once more with a fresh token
     from the TokenSource, so a token that expires during a long sync is
@@ -224,7 +224,7 @@ class EbrainsDriveStorage:
         retry_wait: Seconds to wait before a request of a listing is sent
             again, doubled each time.
         sleep: Waits the given number of seconds, for tests.
-        client_factory: Makes the ebrains_drive client, for tests.
+        client_factory: Makes the ebrains_storage client, for tests.
         session: HTTP session that fetches the objects from their download
             URLs, which need no token. For tests.
     """
@@ -264,7 +264,7 @@ class EbrainsDriveStorage:
         model.ListingProgressStorage describes.
 
         The pages are requested here rather than by Bucket.ls of
-        ebrains_drive, whose listing ends at the first failed request: a
+        ebrains_storage, whose listing ends at the first failed request: a
         page that fails with a transient error, or is refused for its token,
         is requested again from its marker, the name of the last object of
         the page before it.
@@ -397,14 +397,14 @@ class EbrainsDriveStorage:
 
         def operation(client: Any) -> None:
             target = self._bucket(client, bucket)
-            # ebrains_drive puts the name into the request URL as it is given
+            # ebrains_storage puts the name into the request URL as it is given
             url_path = object_url_path(object_name)
             # A large file goes by path: the library then keeps a manifest
             # next to it, so an interrupted multipart upload can resume. Other
             # files go as a handle that is closed here, and the library keeps
             # no manifest: a small file, and a large one in a folder that
             # cannot be written to, where writing the manifest would fail.
-            is_large = local_path.stat().st_size > EBRAINS_DRIVE_MULTIPART_THRESHOLD
+            is_large = local_path.stat().st_size > EBRAINS_STORAGE_MULTIPART_THRESHOLD
             if is_large and can_write_in(local_path.parent):
                 discard_stale_manifest(local_path)
                 manifest = multipart_manifest_path(local_path)
@@ -457,7 +457,7 @@ class EbrainsDriveStorage:
     def _install_client(self, token: str) -> None:
         self._client = self._client_factory(token=token)
         if isinstance(getattr(self._client, "session", None), requests.Session):
-            # ebrains_drive keeps no state in its session: no headers, no
+            # ebrains_storage keeps no state in its session: no headers, no
             # cookies, so a fresh one with a timeout can take its place
             self._client.session = _SessionWithTimeout(self._timeout)
         self._buckets = {}

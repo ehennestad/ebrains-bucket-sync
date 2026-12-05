@@ -22,7 +22,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
-import ebrains_drive.bucket
+import ebrains_storage.bucket
 import pytest
 import requests
 
@@ -345,7 +345,7 @@ class InterruptedUpload(Exception):
 class PartSender:
     """Makes the HTTP sessions that send the parts of a multipart upload, and counts the parts.
 
-    ebrains_drive sends each part with a PUT of a session it creates for
+    ebrains_storage sends each part with a PUT of a session it creates for
     the upload. A part beyond max_parts raises InterruptedUpload before it
     is sent, which interrupts the upload the way a lost connection does.
     """
@@ -371,7 +371,7 @@ class PartSender:
 
 def test_multipart_upload_resumes_from_its_manifest(tmp_path, storage, prefix, monkeypatch):
     """Three parts, the last one smaller than the others. The thresholds are lowered so that a
-    file of a few MiB takes the multipart path, which ebrains_drive resumes from the manifest it
+    file of a few MiB takes the multipart path, which ebrains_storage resumes from the manifest it
     keeps next to the file."""
     part_size = 5 * 2**20
     file_size = 2 * part_size + 2**20
@@ -381,12 +381,12 @@ def test_multipart_upload_resumes_from_its_manifest(tmp_path, storage, prefix, m
     manifest_file = Path(f"{source_file}{MULTIPART_MANIFEST_SUFFIX}")
     object_name = prefix + "large.bin"
 
-    monkeypatch.setattr("ebrains_bucket_sync.storage.EBRAINS_DRIVE_MULTIPART_THRESHOLD", 2**20)
-    monkeypatch.setattr(ebrains_drive.bucket, "EBRAINS_DRIVE_MULTIPART_THRESHOLD", 2**20)
-    monkeypatch.setattr(ebrains_drive.bucket, "EBRAINS_DRIVE_MULTIPART_CHUNK_SIZE", part_size)
+    monkeypatch.setattr("ebrains_bucket_sync.storage.EBRAINS_STORAGE_MULTIPART_THRESHOLD", 2**20)
+    monkeypatch.setattr(ebrains_storage.bucket, "EBRAINS_STORAGE_MULTIPART_THRESHOLD", 2**20)
+    monkeypatch.setattr(ebrains_storage.bucket, "EBRAINS_STORAGE_MULTIPART_CHUNK_SIZE", part_size)
     sender = PartSender()
     monkeypatch.setattr(
-        ebrains_drive.bucket,
+        ebrains_storage.bucket,
         "requests",
         SimpleNamespace(Session=sender.session, request=requests.request),
     )

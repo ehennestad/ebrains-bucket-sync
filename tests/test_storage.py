@@ -1,4 +1,4 @@
-"""EbrainsDriveStorage against a stand-in for the ebrains_drive client."""
+"""EbrainsDriveStorage against a stand-in for the ebrains_storage client."""
 
 import os
 import threading
@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 import requests
-from ebrains_drive.exceptions import ClientHttpError, TokenExpired, Unauthorized
+from ebrains_storage.exceptions import ClientHttpError, TokenExpired, Unauthorized
 
 import ebrains_bucket_sync.storage as storage_module
 from ebrains_bucket_sync import SyncOptions, sync_to_bucket
@@ -139,7 +139,7 @@ class ListingServer:
 
     failures holds, by marker (None for the first page), the errors that the
     requests for that page end with, in order, before one succeeds. What the
-    clients raise is what the client of ebrains_drive raises: ClientHttpError
+    clients raise is what the client of ebrains_storage raises: ClientHttpError
     for a status, TokenExpired for a token past its time, and the errors of
     requests.
     """
@@ -450,7 +450,7 @@ def test_token_is_renewed_once_when_parallel_uploads_are_refused(folder):
 
 
 def test_requests_of_the_client_get_the_timeout_unless_given_one(monkeypatch):
-    # ebrains_drive lists a bucket and asks for signed URLs through its
+    # ebrains_storage lists a bucket and asks for signed URLs through its
     # client's session without a timeout, which would hang on a stalled
     # connection
     class Client:
@@ -481,7 +481,7 @@ def test_other_errors_are_not_retried_with_a_new_token():
 
 
 def test_small_files_go_as_a_handle_and_large_files_by_path(folder, monkeypatch):
-    monkeypatch.setattr(storage_module, "EBRAINS_DRIVE_MULTIPART_THRESHOLD", 2)
+    monkeypatch.setattr(storage_module, "EBRAINS_STORAGE_MULTIPART_THRESHOLD", 2)
     small = write(folder, "small.bin", b"x")
     large = write(folder, "large.bin", b"xyz")
     storage = EbrainsDriveStorage(RecordingTokens(), client_factory=FakeClient, timeout=7)
@@ -502,7 +502,7 @@ def set_mtime(path, seconds_from_now):
 
 
 def upload_large(folder, monkeypatch, name="large.bin"):
-    monkeypatch.setattr(storage_module, "EBRAINS_DRIVE_MULTIPART_THRESHOLD", 2)
+    monkeypatch.setattr(storage_module, "EBRAINS_STORAGE_MULTIPART_THRESHOLD", 2)
     storage = EbrainsDriveStorage(RecordingTokens(), client_factory=FakeClient)
     storage.upload("b", name, folder / name)
     return storage._buckets["b"]
@@ -618,7 +618,7 @@ def test_delete_uses_the_bucket_api_path():
     ],
 )
 def test_object_names_are_encoded_in_urls(folder, monkeypatch, object_name, url_path):
-    monkeypatch.setattr(storage_module, "EBRAINS_DRIVE_MULTIPART_THRESHOLD", 2)
+    monkeypatch.setattr(storage_module, "EBRAINS_STORAGE_MULTIPART_THRESHOLD", 2)
     small = write(folder, "small.bin", b"x")
     large = write(folder, "large.bin", b"xyz")
     storage = EbrainsDriveStorage(RecordingTokens(), client_factory=FakeClient)
