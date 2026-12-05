@@ -1,6 +1,7 @@
 """Sync local folders with EBRAINS Data Proxy buckets."""
 
 from importlib.metadata import PackageNotFoundError, version
+from typing import Any
 
 from .auth import AuthError, DeviceFlowAuthenticator, TokenStore
 from .engine import SyncEvent, SyncRefused, sync_from_bucket, sync_to_bucket
@@ -15,7 +16,7 @@ from .model import (
     SyncWarning,
 )
 from .plan import deletion_refusal, plan_sync
-from .storage import EbrainsDriveStorage, StaticToken
+from .storage import DataProxyStorage, StaticToken, former_storage_class
 
 try:
     __version__ = version("ebrains-bucket-sync")
@@ -27,8 +28,8 @@ __all__ = [
     "ActionResult",
     "AuthError",
     "BucketStorage",
+    "DataProxyStorage",
     "DeviceFlowAuthenticator",
-    "EbrainsDriveStorage",
     "FileEntry",
     "PlanItem",
     "RemoteObject",
@@ -43,3 +44,7 @@ __all__ = [
     "sync_from_bucket",
     "sync_to_bucket",
 ]
+
+
+def __getattr__(name: str) -> Any:
+    return former_storage_class(__name__, name)

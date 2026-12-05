@@ -31,7 +31,7 @@ from .registry import (
     root_children,
     update_registry,
 )
-from .storage import EbrainsDriveStorage, request_error_message
+from .storage import DataProxyStorage, request_error_message
 from .text import format_size
 from .virtual_bucket import VirtualBucketError
 
@@ -46,7 +46,7 @@ def make_authenticator() -> DeviceFlowAuthenticator:
 
 
 def make_storage() -> BucketStorage:
-    return EbrainsDriveStorage(make_authenticator())
+    return DataProxyStorage(make_authenticator())
 
 
 class UnexpandedArgumentsGroup(click.Group):

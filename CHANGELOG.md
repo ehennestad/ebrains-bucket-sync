@@ -7,6 +7,11 @@ The notable changes of each release. The GitHub release of a version carries the
 ### Changed
 
 - The package depends on `ebrains-storage` 0.9.0 in place of `ebrains-drive` 0.7.0. The library is the same one: its release 0.9.0 renamed the distribution to `ebrains-storage` and the import package to `ebrains_storage`. An upgrade with pip installs `ebrains-storage` and leaves an installed `ebrains-drive` in place, which the package no longer imports. Code that catches `ClientHttpError`, `Unauthorized` or `TokenExpired` from a sync has to import them from `ebrains_storage.exceptions`: next to `ebrains-drive` 0.8.0 or earlier, the classes of `ebrains_drive.exceptions` are other classes and no longer match. The package still needs one exact version of the library, and pip replaces another version of `ebrains-storage` in the same environment; pipx and uv avoid this (https://github.com/ehennestad/ebrains-bucket-sync/pull/60).
+- `EbrainsDriveStorage` is renamed to `DataProxyStorage`, after the service it talks to. The former name was that of the library, which is now `ebrains-storage`, and the Drive is another EBRAINS service than the buckets of the Data Proxy (https://github.com/ehennestad/ebrains-bucket-sync/pull/61).
+
+### Deprecated
+
+- `EbrainsDriveStorage` can still be imported from `ebrains_bucket_sync` and from `ebrains_bucket_sync.storage`. It gives the class `DataProxyStorage` and raises a `DeprecationWarning`, and will be removed in a later release (https://github.com/ehennestad/ebrains-bucket-sync/pull/61).
 
 ### Fixed
 

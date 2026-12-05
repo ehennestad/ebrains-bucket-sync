@@ -1,4 +1,4 @@
-"""EbrainsDriveStorage against a stand-in for the ebrains_storage client."""
+"""DataProxyStorage against a stand-in for the ebrains_storage client."""
 
 import os
 import threading
@@ -11,10 +11,11 @@ import pytest
 import requests
 from ebrains_storage.exceptions import ClientHttpError, TokenExpired, Unauthorized
 
+import ebrains_bucket_sync
 import ebrains_bucket_sync.storage as storage_module
 from ebrains_bucket_sync import SyncOptions, sync_to_bucket
 from ebrains_bucket_sync.storage import (
-    EbrainsDriveStorage,
+    DataProxyStorage,
     is_transient_error,
     request_error_message,
 )
@@ -126,7 +127,7 @@ def reset_clients():
 
 def test_lists_objects_with_one_client_per_token():
     tokens = RecordingTokens()
-    storage = EbrainsDriveStorage(tokens, client_factory=FakeClient)
+    storage = DataProxyStorage(tokens, client_factory=FakeClient)
 
     objects = storage.list_objects("b", "")
     storage.list_objects("b", "")
@@ -185,7 +186,7 @@ NAMES = ["a", "b", "c", "d", "e"]
 
 
 def listing_storage(server, tokens=None, waits=None):
-    return EbrainsDriveStorage(
+    return DataProxyStorage(
         tokens or RecordingTokens(),
         client_factory=server.client,
         sleep=(lambda seconds: None) if waits is None else waits.append,
@@ -346,7 +347,7 @@ def test_a_failed_lookup_of_the_bucket_is_sent_again():
         client.buckets.get_bucket = get_bucket
         return client
 
-    storage = EbrainsDriveStorage(
+    storage = DataProxyStorage(
         RecordingTokens(), client_factory=client_factory, sleep=lambda seconds: None
     )
 
@@ -395,7 +396,7 @@ def test_an_answer_without_objects_is_an_error_and_not_the_end_of_the_listing(sm
 
 def test_a_failed_page_is_not_requested_again_with_one_attempt(small_pages):
     server = ListingServer(NAMES, {"b": [ClientHttpError(504, "late")]})
-    storage = EbrainsDriveStorage(RecordingTokens(), client_factory=server.client, attempts=1)
+    storage = DataProxyStorage(RecordingTokens(), client_factory=server.client, attempts=1)
 
     with pytest.raises(ClientHttpError):
         storage.list_objects("b", "")
@@ -406,7 +407,7 @@ def test_a_failed_page_is_not_requested_again_with_one_attempt(small_pages):
 @pytest.mark.parametrize("attempts", [0, -1])
 def test_attempts_below_one_are_refused(attempts):
     with pytest.raises(ValueError, match="attempts must be 1 or more"):
-        EbrainsDriveStorage(RecordingTokens(), attempts=attempts)
+        DataProxyStorage(RecordingTokens(), attempts=attempts)
 
 
 def test_token_is_renewed_once_when_parallel_uploads_are_refused(folder):
@@ -442,7 +443,7 @@ def test_token_is_renewed_once_when_parallel_uploads_are_refused(folder):
         def get(self, url, **kwargs):
             return listing_response([], kwargs["params"])
 
-    storage = EbrainsDriveStorage(Tokens(), client_factory=Client)
+    storage = DataProxyStorage(Tokens(), client_factory=Client)
 
     results = sync_to_bucket(folder, "b", storage, SyncOptions(workers=workers))
 
@@ -463,7 +464,7 @@ def test_requests_of_the_client_get_the_timeout_unless_given_one(monkeypatch):
     monkeypatch.setattr(
         requests.Session, "request", lambda self, method, url, **kwargs: sent.append(kwargs)
     )
-    storage = EbrainsDriveStorage(RecordingTokens(), client_factory=Client, timeout=7)
+    storage = DataProxyStorage(RecordingTokens(), client_factory=Client, timeout=7)
 
     client = storage._current_client()
     client.session.request("GET", "https://data-proxy.example.org/v1/buckets/b")
@@ -486,7 +487,7 @@ def test_small_files_go_as_a_handle_and_large_files_by_path(folder, monkeypatch)
     monkeypatch.setattr(storage_module, "EBRAINS_STORAGE_MULTIPART_THRESHOLD", 2)
     small = write(folder, "small.bin", b"x")
     large = write(folder, "large.bin", b"xyz")
-    storage = EbrainsDriveStorage(RecordingTokens(), client_factory=FakeClient, timeout=7)
+    storage = DataProxyStorage(RecordingTokens(), client_factory=FakeClient, timeout=7)
 
     storage.upload("b", "small.bin", small)
     storage.upload("b", "large.bin", large)
@@ -558,9 +559,7 @@ def multipart_store(monkeypatch):
 
 def test_every_request_of_a_multipart_upload_gets_the_timeout(folder, multipart_store):
     large = write(folder, "large.bin", b"xyz")
-    storage = EbrainsDriveStorage(
-        RecordingTokens(), client_factory=multipart_store.client, timeout=7
-    )
+    storage = DataProxyStorage(RecordingTokens(), client_factory=multipart_store.client, timeout=7)
 
     # multipart_upload names an argument it does not apply in a UserWarning
     with warnings.catch_warnings():
@@ -585,9 +584,7 @@ def test_a_part_upload_that_times_out_fails_the_upload_and_the_next_one_resumes(
     large = write(folder, "large.bin", b"xyz")
     manifest = storage_module.multipart_manifest_path(large)
     multipart_store.part_errors[2] = requests.ReadTimeout("The store did not answer.")
-    storage = EbrainsDriveStorage(
-        RecordingTokens(), client_factory=multipart_store.client, timeout=7
-    )
+    storage = DataProxyStorage(RecordingTokens(), client_factory=multipart_store.client, timeout=7)
 
     with pytest.raises(requests.ReadTimeout) as raised:
         storage.upload("b", "large.bin", large)
@@ -616,7 +613,7 @@ def set_mtime(path, seconds_from_now):
 
 def upload_large(folder, monkeypatch, name="large.bin"):
     monkeypatch.setattr(storage_module, "EBRAINS_STORAGE_MULTIPART_THRESHOLD", 2)
-    storage = EbrainsDriveStorage(RecordingTokens(), client_factory=FakeClient)
+    storage = DataProxyStorage(RecordingTokens(), client_factory=FakeClient)
     storage.upload("b", name, folder / name)
     return storage._buckets["b"]
 
@@ -713,7 +710,7 @@ def test_large_file_in_a_read_only_folder_goes_as_a_handle(folder, monkeypatch):
 
 
 def test_delete_uses_the_bucket_api_path():
-    storage = EbrainsDriveStorage(RecordingTokens(), client_factory=FakeClient)
+    storage = DataProxyStorage(RecordingTokens(), client_factory=FakeClient)
 
     storage.delete_object("b", "sub/a.txt")
 
@@ -734,7 +731,7 @@ def test_object_names_are_encoded_in_urls(folder, monkeypatch, object_name, url_
     monkeypatch.setattr(storage_module, "EBRAINS_STORAGE_MULTIPART_THRESHOLD", 2)
     small = write(folder, "small.bin", b"x")
     large = write(folder, "large.bin", b"xyz")
-    storage = EbrainsDriveStorage(RecordingTokens(), client_factory=FakeClient)
+    storage = DataProxyStorage(RecordingTokens(), client_factory=FakeClient)
 
     storage.upload("b", object_name, small)
     storage.upload("b", object_name, large)
@@ -752,7 +749,7 @@ def test_transient_errors():
 
 
 def test_listing_reports_progress_at_the_step_and_at_the_end(monkeypatch):
-    storage = EbrainsDriveStorage(RecordingTokens(), client_factory=FakeClient)
+    storage = DataProxyStorage(RecordingTokens(), client_factory=FakeClient)
     reported = []
 
     storage.list_objects("b", "", on_progress=reported.append)
@@ -765,14 +762,14 @@ def test_listing_reports_progress_at_the_step_and_at_the_end(monkeypatch):
 
 
 def test_object_count_comes_from_the_stat_record():
-    storage = EbrainsDriveStorage(RecordingTokens(), client_factory=FakeClient, timeout=7)
+    storage = DataProxyStorage(RecordingTokens(), client_factory=FakeClient, timeout=7)
 
     assert storage.object_count("b") == 42
     assert FakeClient.instances[0].requests == [("/v1/buckets/b/stat", {"timeout": 7})]
 
 
 def test_download_url_is_asked_for_without_a_redirect():
-    storage = EbrainsDriveStorage(RecordingTokens(), client_factory=FakeClient, timeout=7)
+    storage = DataProxyStorage(RecordingTokens(), client_factory=FakeClient, timeout=7)
 
     url = storage.get_download_url("b", "sub/run#2.csv")
 
@@ -785,7 +782,7 @@ def test_download_url_is_asked_for_without_a_redirect():
 def test_download_streams_the_object_into_the_file(folder, monkeypatch):
     monkeypatch.setattr(storage_module, "DOWNLOAD_CHUNK_SIZE", 2)
     session = FakeSession(b"abcde")
-    storage = EbrainsDriveStorage(
+    storage = DataProxyStorage(
         RecordingTokens(), client_factory=FakeClient, session=session, timeout=7
     )
     progress = []
@@ -801,7 +798,7 @@ def test_download_streams_the_object_into_the_file(folder, monkeypatch):
 
 def test_download_without_a_content_length_reports_no_total(folder):
     session = FakeSession(b"abc", length=False)
-    storage = EbrainsDriveStorage(RecordingTokens(), client_factory=FakeClient, session=session)
+    storage = DataProxyStorage(RecordingTokens(), client_factory=FakeClient, session=session)
     progress = []
 
     storage.download(
@@ -809,3 +806,19 @@ def test_download_without_a_content_length_reports_no_total(folder):
     )
 
     assert progress == [(3, None)]
+
+
+@pytest.mark.parametrize("module", [ebrains_bucket_sync, storage_module])
+def test_the_former_name_of_the_storage_gives_the_class_with_a_warning(module):
+    with pytest.warns(DeprecationWarning, match="Use DataProxyStorage") as caught:
+        former = module.EbrainsDriveStorage
+
+    assert former is DataProxyStorage
+    # The warning names the code that used the former name, not the module that holds it
+    assert caught[0].filename == __file__
+
+
+@pytest.mark.parametrize("module", [ebrains_bucket_sync, storage_module])
+def test_a_name_that_a_module_lacks_is_an_attribute_error(module):
+    with pytest.raises(AttributeError, match="has no attribute 'missing'"):
+        _ = module.missing
