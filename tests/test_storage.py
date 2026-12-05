@@ -498,49 +498,115 @@ def test_small_files_go_as_a_handle_and_large_files_by_path(folder, monkeypatch)
     ]
 
 
-def test_every_request_of_a_multipart_upload_gets_the_timeout(folder, monkeypatch):
-    # The bucket is the Bucket of ebrains_storage itself, since the timeout
-    # has to pass through its upload to the requests of its multipart upload
+class MultipartStore:
+    """Stand-ins for what the Bucket of ebrains_storage sends a multipart upload through.
+
+    client_requests holds the URL and the timeout of each request through
+    the client, part_uploads those of each upload of a part, and completed
+    the parts the upload was completed with. part_errors holds the error
+    that an upload of a part ends with, by the number of that upload,
+    counted from 1 over all uploads.
+    """
+
+    def __init__(self):
+        self.client_requests = []
+        self.part_uploads = []
+        self.part_errors = {}
+        self.completed = None
+
+    def client(self, token):
+        client = SimpleNamespace(put=self._put)
+        client.buckets = SimpleNamespace(
+            get_bucket=lambda name: ebrains_storage.bucket.Bucket(client, name)
+        )
+        return client
+
+    def session(self):
+        return SimpleNamespace(put=self._put_part)
+
+    def _put(self, url, **kwargs):
+        self.client_requests.append((url, kwargs.get("timeout")))
+        if url.endswith("/multipart"):
+            return SimpleNamespace(json=lambda: {"uploadId": "u"})
+        if "json" in kwargs:
+            self.completed = dict(kwargs["json"])
+        return SimpleNamespace(json=lambda: {"url": "https://store.example/part"})
+
+    def _put_part(self, url, **kwargs):
+        self.part_uploads.append((url, kwargs.get("timeout")))
+        error = self.part_errors.get(len(self.part_uploads))
+        if error is not None:
+            raise error
+        return SimpleNamespace(raise_for_status=lambda: None, headers={"etag": '"e"'})
+
+
+@pytest.fixture
+def multipart_store(monkeypatch):
+    """A MultipartStore below the Bucket of ebrains_storage itself, with parts of 2 bytes.
+
+    The bucket is the one of the library, since the timeout has to pass
+    through its upload to the requests of its multipart upload.
+    """
     part_size = 2
     monkeypatch.setattr(storage_module, "EBRAINS_STORAGE_MULTIPART_THRESHOLD", part_size)
     monkeypatch.setattr(ebrains_storage.bucket, "EBRAINS_STORAGE_MULTIPART_THRESHOLD", part_size)
     monkeypatch.setattr(ebrains_storage.bucket, "EBRAINS_STORAGE_MULTIPART_CHUNK_SIZE", part_size)
+    store = MultipartStore()
+    monkeypatch.setattr(ebrains_storage.bucket, "requests", SimpleNamespace(Session=store.session))
+    return store
+
+
+def test_every_request_of_a_multipart_upload_gets_the_timeout(folder, multipart_store):
     large = write(folder, "large.bin", b"xyz")
-    client_requests = []
-    part_uploads = []
-
-    class Client:
-        def __init__(self, token):
-            self.buckets = SimpleNamespace(
-                get_bucket=lambda name: ebrains_storage.bucket.Bucket(self, name)
-            )
-
-        def put(self, url, **kwargs):
-            client_requests.append((url, kwargs.get("timeout")))
-            if url.endswith("/multipart"):
-                return SimpleNamespace(json=lambda: {"uploadId": "u"})
-            return SimpleNamespace(json=lambda: {"url": "https://store.example/part"})
-
-    class PartSession:
-        def put(self, url, **kwargs):
-            part_uploads.append((url, kwargs.get("timeout")))
-            return SimpleNamespace(raise_for_status=lambda: None, headers={"etag": '"e"'})
-
-    monkeypatch.setattr(ebrains_storage.bucket, "requests", SimpleNamespace(Session=PartSession))
-    storage = EbrainsDriveStorage(RecordingTokens(), client_factory=Client, timeout=7)
+    storage = EbrainsDriveStorage(
+        RecordingTokens(), client_factory=multipart_store.client, timeout=7
+    )
 
     # multipart_upload names an argument it does not apply in a UserWarning
     with warnings.catch_warnings():
-        warnings.simplefilter("error")
+        warnings.simplefilter("error", UserWarning)
         storage.upload("b", "large.bin", large)
 
-    assert client_requests == [
+    assert multipart_store.client_requests == [
         ("/v1/buckets/b/large.bin/multipart", 7),
         ("/v1/buckets/b/large.bin/multipart/u/1", 7),
         ("/v1/buckets/b/large.bin/multipart/u/2", 7),
         ("/v1/buckets/b/large.bin/multipart/u", 7),
     ]
-    assert part_uploads == [("https://store.example/part", 7), ("https://store.example/part", 7)]
+    assert multipart_store.part_uploads == [
+        ("https://store.example/part", 7),
+        ("https://store.example/part", 7),
+    ]
+
+
+def test_a_part_upload_that_times_out_fails_the_upload_and_the_next_one_resumes(
+    folder, multipart_store
+):
+    large = write(folder, "large.bin", b"xyz")
+    manifest = storage_module.multipart_manifest_path(large)
+    multipart_store.part_errors[2] = requests.ReadTimeout("The store did not answer.")
+    storage = EbrainsDriveStorage(
+        RecordingTokens(), client_factory=multipart_store.client, timeout=7
+    )
+
+    with pytest.raises(requests.ReadTimeout) as raised:
+        storage.upload("b", "large.bin", large)
+
+    # The engine tries an upload again when its error is transient
+    assert is_transient_error(raised.value)
+    assert manifest.is_file()
+    n_requests_of_first_upload = len(multipart_store.client_requests)
+
+    storage.upload("b", "large.bin", large)
+
+    # The second upload sends the part that failed under the id of the first,
+    # and completes the upload with both parts
+    assert multipart_store.client_requests[n_requests_of_first_upload:] == [
+        ("/v1/buckets/b/large.bin/multipart/u/2", 7),
+        ("/v1/buckets/b/large.bin/multipart/u", 7),
+    ]
+    assert multipart_store.completed == {"1": "e", "2": "e"}
+    assert not manifest.exists()
 
 
 def set_mtime(path, seconds_from_now):
