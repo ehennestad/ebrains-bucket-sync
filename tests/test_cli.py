@@ -4,6 +4,7 @@ import os
 import sys
 from pathlib import Path
 
+import click
 import jsonschema
 import pytest
 from click.testing import CliRunner
@@ -194,6 +195,114 @@ def test_push_combines_exclude_and_exclude_from(runner, folder, fake_storage, tm
 
     assert result.exit_code == 0, result.output
     assert fake_storage.uploaded == [("b", "a.txt")]
+
+
+def test_the_arguments_of_the_command_line_are_not_expanded(monkeypatch):
+    """On Windows, click expands the arguments it reads from the command line unless told not to."""
+    received = {}
+    monkeypatch.setattr(
+        click.Group, "main", lambda self, *args, **keywords: received.update(keywords)
+    )
+
+    cli.main()
+
+    assert received["windows_expand_args"] is False
+
+
+def test_an_exclude_pattern_is_not_matched_against_the_current_folder(
+    folder, fake_storage, tmp_path_factory, monkeypatch, capsys
+):
+    """Run as the console script runs the command, with the arguments read from sys.argv.
+
+    Where click expands the arguments, it replaces the pattern by the name
+    of the one file of the current folder that matches it.
+    """
+    write(folder, "a.txt", b"aaa")
+    write(folder, "data.tmp", b"ttt")
+    current_folder = tmp_path_factory.mktemp("current")
+    write(current_folder, "stray.tmp")
+    monkeypatch.chdir(current_folder)
+    arguments = ["push", str(folder), "b", "--exclude", "*.tmp", "--dry-run"]
+    monkeypatch.setattr(sys, "argv", ["ebrains-bucket-sync", *arguments])
+
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main()
+
+    assert exit_info.value.code == 0
+    output = capsys.readouterr().out
+    assert "[dry-run] Upload a.txt (new)" in output
+    assert "data.tmp" not in output
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    """A home folder of the test, which a leading "~" stands for on every system."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    return tmp_path
+
+
+def test_a_leading_tilde_of_a_folder_is_the_home_folder_on_windows(runner, home, monkeypatch):
+    """Windows PowerShell 5.1 and cmd pass the "~" to the command as it is typed."""
+    monkeypatch.setattr(cli, "IS_WINDOWS", True)
+    (home / "buckets").mkdir()
+
+    result = runner.invoke(cli.main, ["buckets", "root", "~/buckets"])
+
+    assert result.exit_code == 0, result.output
+    assert runner.invoke(cli.main, ["buckets", "root"]).output == f"{home / 'buckets'}\n"
+
+
+def test_a_leading_tilde_of_a_folder_is_left_to_the_shell_elsewhere(runner, home, monkeypatch):
+    monkeypatch.setattr(cli, "IS_WINDOWS", False)
+    (home / "buckets").mkdir()
+
+    result = runner.invoke(cli.main, ["buckets", "root", "~/buckets"])
+
+    assert result.exit_code == 2
+    assert "'~/buckets' does not exist" in result.output
+
+
+@pytest.fixture
+def marking_expanduser(monkeypatch):
+    """Replace os.path.expanduser by a function that marks the paths it is given."""
+    monkeypatch.setattr(os.path, "expanduser", lambda path: "expanded " + path)
+
+
+@pytest.mark.parametrize("path", ["~", "~/buckets", "~\\buckets"])
+def test_a_tilde_before_a_separator_is_expanded_on_windows(path, marking_expanduser, monkeypatch):
+    monkeypatch.setattr(cli, "IS_WINDOWS", True)
+
+    assert cli.LocalPath().convert(path, None, None) == "expanded " + path
+
+
+@pytest.mark.parametrize("name", ["~archive", "~$notes.ignore", "~archive/data"])
+def test_a_name_that_starts_with_a_tilde_is_not_expanded(name, marking_expanduser, monkeypatch):
+    """On Windows, os.path.expanduser reads "~archive" as the folder of a user named archive."""
+    monkeypatch.setattr(cli, "IS_WINDOWS", True)
+
+    assert cli.LocalPath().convert(name, None, None) == name
+
+
+def all_parameters(command, command_names=()):
+    """Each parameter of a command and of the commands below it, named with the commands above."""
+    for parameter in command.params:
+        yield " ".join((*command_names, parameter.name)), parameter
+    if isinstance(command, click.Group):
+        for name, subcommand in command.commands.items():
+            yield from all_parameters(subcommand, (*command_names, name))
+
+
+def test_every_path_parameter_is_a_local_path():
+    """A click.Path that is not a LocalPath leaves a leading "~" as it is typed on Windows."""
+    path_types = {
+        name: parameter.type
+        for name, parameter in all_parameters(cli.main)
+        if isinstance(parameter.type, click.Path)
+    }
+
+    assert path_types, "No command has a path parameter."
+    assert [name for name, kind in path_types.items() if not isinstance(kind, cli.LocalPath)] == []
 
 
 def test_push_refuses_an_exclude_file_that_re_includes(runner, folder, fake_storage, tmp_path):
