@@ -90,6 +90,19 @@ def test_writing_keeps_fields_it_does_not_know(tmp_path):
     assert json.loads((metadata / "bucket.json").read_text())["x"] == 1
 
 
+def test_environment_is_prod_unless_the_file_names_another(tmp_path):
+    write_bucket_info(tmp_path, BucketInfo("b"))
+    path = tmp_path / ".ebrains" / "bucket.json"
+    assert "environment" not in json.loads(path.read_text())
+    assert read_bucket_info(tmp_path).environment == "prod"
+
+    write_bucket_info(tmp_path, BucketInfo("b", environment="int"))
+    data = json.loads(path.read_text())
+    jsonschema.validate(data, SCHEMA)
+    assert data["environment"] == "int"
+    assert read_bucket_info(tmp_path) == BucketInfo("b", environment="int")
+
+
 def test_newer_format_version_is_refused(tmp_path):
     metadata = tmp_path / ".ebrains"
     metadata.mkdir()
@@ -117,6 +130,9 @@ def test_newer_format_version_is_refused(tmp_path):
         ({"listed_at": "2024-01-02 03:04:05"}, "listed_at '2024-01-02 03:04:05'"),
         ({"listed_at": "2024-01-02T03:04:05.5Z"}, "listed_at '2024-01-02T03:04:05.5Z'"),
         ({"listed_at": 5}, "listed_at 5"),
+        ({"environment": "bogus"}, "environment 'bogus'"),
+        ({"environment": None}, "environment None"),
+        ({"environment": ["int"]}, "environment ['int']"),
     ],
 )
 def test_bucket_json_with_a_bad_field_is_refused(tmp_path, change, problem):
@@ -244,3 +260,10 @@ def test_sync_of_other_bucket_or_prefix_is_refused():
     assert virtual_bucket_refusal(info, "my-bucket", "/results") is None
     assert virtual_bucket_refusal(info, "other", "results/").code == "OtherBucket"
     assert virtual_bucket_refusal(info, "my-bucket", "").code == "OtherBucket"
+
+
+def test_folder_of_another_environment_is_refused():
+    refusal = virtual_bucket_refusal(BucketInfo("b", environment="int"), "b", "")
+
+    assert refusal.code == "OtherBucket"
+    assert "'int' environment" in refusal.reason

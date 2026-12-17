@@ -31,6 +31,12 @@ METADATA_FOLDER = ".ebrains"
 FORMAT_VERSION = 1
 """Version of the layout of the .ebrains folder that this module writes."""
 
+ENVIRONMENTS = ("prod", "int")
+"""The EBRAINS environments a bucket.json can name: production and integration."""
+
+SUPPORTED_ENVIRONMENT = "prod"
+"""The environment whose servers this package sends its requests to."""
+
 BUCKET_FILE = "bucket.json"
 MANIFEST_FILE = "manifest.csv"
 MANIFEST_FIELDS = ("path", "bytes", "modified_time", "hash")
@@ -80,11 +86,14 @@ class BucketInfo:
             paths.normalize_prefix gives it. "" is the whole bucket.
         listed_at: When the manifest was last made from a listing, in UTC,
             or None if it never was.
+        environment: The EBRAINS environment whose bucket it is, one of
+            ENVIRONMENTS. A file without the field is of "prod".
     """
 
     bucket: str
     prefix: str = ""
     listed_at: datetime | None = None
+    environment: str = "prod"
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "prefix", normalize_prefix(self.prefix))
@@ -149,7 +158,10 @@ def read_bucket_info(root: Path) -> BucketInfo | None:
         listed_at = parse_time(listed_at) if isinstance(listed_at, str) else None
         if listed_at is None:
             raise invalid(f"listed_at {data['listed_at']!r} is neither null nor a time in UTC")
-    return BucketInfo(bucket, prefix, listed_at)
+    environment = data.get("environment", "prod")
+    if environment not in ENVIRONMENTS:
+        raise invalid(f"environment {environment!r} is not one of {', '.join(ENVIRONMENTS)}")
+    return BucketInfo(bucket, prefix, listed_at, environment)
 
 
 def is_normalized_prefix(prefix: str) -> bool:
@@ -172,6 +184,10 @@ def write_bucket_info(root: Path, info: BucketInfo) -> None:
         prefix=info.prefix,
         listed_at=format_time(info.listed_at),
     )
+    # A file without the field stands for "prod"
+    data.pop("environment", None)
+    if info.environment != "prod":
+        data["environment"] = info.environment
     write_atomically(path, json.dumps(data, indent=2) + "\n")
 
 
@@ -513,18 +529,27 @@ def manifest_after_push(
 def virtual_bucket_refusal(info: BucketInfo | None, bucket: str, prefix: str) -> Refusal | None:
     """Why a sync of a virtual bucket must stop before changing anything, or None.
 
-    The sync must be of the bucket and the prefix that the folder stands for.
+    The sync must be of the bucket and the prefix that the folder stands
+    for, and the folder must be of the environment this package works with:
+    another one can have a bucket of the same name with other objects.
     """
     if info is None:
         return None
     prefix = normalize_prefix(prefix)
-    if info.bucket == bucket and info.prefix == prefix:
-        return None
-    return Refusal(
-        "OtherBucket",
-        f"The folder is a virtual bucket of {describe(info.bucket, info.prefix)}, "
-        f"not of {describe(bucket, prefix)}.",
-    )
+    if info.bucket != bucket or info.prefix != prefix:
+        return Refusal(
+            "OtherBucket",
+            f"The folder is a virtual bucket of {describe(info.bucket, info.prefix)}, "
+            f"not of {describe(bucket, prefix)}.",
+        )
+    if info.environment != SUPPORTED_ENVIRONMENT:
+        return Refusal(
+            "OtherBucket",
+            f"The folder is a virtual bucket of the {info.environment!r} environment, and "
+            f"ebrains-bucket-sync works with {SUPPORTED_ENVIRONMENT!r} only. "
+            f"Use the EBRAINS MATLAB toolbox for this folder.",
+        )
+    return None
 
 
 def describe(bucket: str, prefix: str) -> str:

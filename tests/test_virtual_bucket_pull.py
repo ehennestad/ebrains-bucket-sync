@@ -252,6 +252,21 @@ def test_pull_of_another_bucket_or_folder_is_refused_before_listing(folder, stor
     assert metadata_files(folder) == ["bucket.json"]
 
 
+def test_pull_of_a_folder_of_another_environment_is_refused_before_listing(folder, storage):
+    write_bucket_info(folder, BucketInfo("b", environment="int"))
+    write_manifest(folder, [FileEntry("a.txt", 3, LISTED_AT)])
+    write(folder, "a.txt", b"")
+    storage.put("b", "only-in-prod.txt", b"p")
+
+    with pytest.raises(SyncRefused) as info:
+        sync_from_bucket("b", folder, storage, SyncOptions(delete=True))
+
+    assert info.value.code == "OtherBucket"
+    assert storage.listings == [] and storage.downloaded == [] and storage.deleted == []
+    assert (folder / "a.txt").is_file()
+    assert read_bucket_info(folder) == BucketInfo("b", environment="int")
+
+
 def test_dry_run_of_another_bucket_shows_the_plan_with_the_refusal(folder, storage):
     make_virtual_bucket(folder, "b")
     write(folder, "extra.txt", b"e")

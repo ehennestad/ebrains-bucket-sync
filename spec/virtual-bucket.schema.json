@@ -23,6 +23,10 @@
       "description": "When the manifest was last made from a listing, in UTC, or null if it never was.",
       "type": ["string", "null"],
       "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+    },
+    "environment": {
+      "description": "EBRAINS environment whose bucket the folder stands for: \"prod\", the production environment, or \"int\", the integration environment. A file without the field stands for \"prod\", and an implementation leaves the field out for it.",
+      "enum": ["prod", "int"]
     }
   },
   "required": ["format_version", "bucket", "prefix", "listed_at"],

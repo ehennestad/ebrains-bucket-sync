@@ -159,9 +159,9 @@ class VirtualBucket:
         be those it stands for. A folder that is not becomes one of bucket,
         which is then required, and is created if it does not exist. The
         files are scanned once. Raises VirtualBucketError when the folder
-        stands for another bucket, when it is not a virtual bucket and no
-        bucket is given, or when its .ebrains folder is of a format this
-        version does not know.
+        stands for another bucket or belongs to another environment, when it
+        is not a virtual bucket and no bucket is given, or when its .ebrains
+        folder is of a format this version does not know.
         """
         folder = Path(folder)
         info = read_bucket_info(folder)
@@ -173,9 +173,10 @@ class VirtualBucket:
             info = BucketInfo(bucket, prefix or "")
             folder.mkdir(parents=True, exist_ok=True)
             write_bucket_info(folder, info)
-        elif bucket:
-            wanted_prefix = info.prefix if prefix is None else prefix
-            refusal = virtual_bucket_refusal(info, bucket, wanted_prefix)
+        else:
+            # Without a bucket the prefix is not used, so it is not compared
+            wanted_prefix = info.prefix if prefix is None or not bucket else prefix
+            refusal = virtual_bucket_refusal(info, bucket or info.bucket, wanted_prefix)
             if refusal is not None:
                 raise VirtualBucketError(refusal.reason)
 

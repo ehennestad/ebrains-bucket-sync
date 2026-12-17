@@ -82,7 +82,7 @@ A virtual bucket is laid out as a sync folder with the same prefix: a path is re
 
 | file | content |
 |---|---|
-| `bucket.json` | The bucket and the prefix, as `virtual-bucket.schema.json` describes. `listed_at` is the time the manifest was last made from a listing, in UTC, or null if it never was. |
+| `bucket.json` | The bucket and the prefix, as `virtual-bucket.schema.json` describes. `listed_at` is the time the manifest was last made from a listing, in UTC, or null if it never was. `environment` is the EBRAINS environment whose bucket it is: `int` for the integration environment, and left out for production (`prod`). |
 | `manifest.csv` | The objects below the prefix at the last listing, one file entry per row. Missing until the first listing. |
 | `logs/` | Reserved. |
 
@@ -102,7 +102,7 @@ Before exclude patterns are applied, a path that ends in `.sync-part` or `.multi
 
 ### Syncing a virtual bucket
 
-When the local folder of a sync has a `bucket.json`, the sync is refused (`OtherBucket`) unless the bucket and the prefix of the sync are those of the file. A refused sync stops before it changes anything. A dry run, which changes nothing, still plans the sync and reports the refusal with the plan.
+When the local folder of a sync has a `bucket.json`, the sync is refused (`OtherBucket`) unless the bucket and the prefix of the sync are those of the file, and the sync is of the environment of the file: two environments can have a bucket of the same name that holds other objects. A refused sync stops before it changes anything. A dry run, which changes nothing, still plans the sync and reports the refusal with the plan. A browser refuses to open a virtual bucket of another environment than the one it works in.
 
 A placeholder is a local file of 0 bytes whose object has more than 0 bytes in the listing the sync made, or had in the manifest. In a sync to the bucket, the plan row of a placeholder becomes action `none` with reason `placeholder`, whatever the plan gave: its object is neither replaced by the empty file, nor recreated as an empty object where it was removed since the manifest was made. A virtual bucket that was never listed has no manifest, and the listing alone decides.
 

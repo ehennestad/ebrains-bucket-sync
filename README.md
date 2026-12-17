@@ -87,7 +87,7 @@ ebrains-bucket-sync buckets list
 
 The list is `virtual-buckets.json` in the configuration folder (see [Authentication](#authentication)), which the MATLAB toolbox reads and writes too, as [spec/README.md](https://github.com/ehennestad/ebrains-bucket-sync/blob/main/spec/README.md#virtual-bucket-registry) describes.
 
-A push of a virtual bucket is refused unless the bucket and `--prefix` are the ones it stands for, leaves the placeholders alone, and never syncs the `.ebrains` folder. A pull deletes the placeholders of objects removed from the bucket. After either, the manifest in `.ebrains` records what the bucket holds.
+`push`, `pull` and `browse` work with the production environment of EBRAINS and refuse a virtual bucket that the MATLAB toolbox made in the integration environment (`int`). A push of a virtual bucket is refused unless the bucket and `--prefix` are the ones it stands for, leaves the placeholders alone, and never syncs the `.ebrains` folder. A pull deletes the placeholders of objects removed from the bucket. After either, the manifest in `.ebrains` records what the bucket holds.
 
 ### From Python
 
