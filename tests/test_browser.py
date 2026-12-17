@@ -217,6 +217,14 @@ def test_folder_of_another_bucket_is_refused(folder):
     assert VirtualBucket.open(folder, "b").info.prefix == "results/"
 
 
+@pytest.mark.parametrize("bucket", [None, "b"])
+def test_folder_of_another_environment_is_refused(folder, bucket):
+    write_bucket_info(folder, BucketInfo("b", environment="int"))
+
+    with pytest.raises(VirtualBucketError, match="'int' environment"):
+        VirtualBucket.open(folder, bucket)
+
+
 # ---------------------------------------------------------------- State
 
 

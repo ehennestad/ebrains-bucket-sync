@@ -194,9 +194,9 @@ def sync_to_bucket(
     path. With options.dry_run the plan is returned and nothing is
     changed. Raises SyncRefused, before anything is changed, when the
     planned deletions look like a mistake (see plan.deletion_refusal) or
-    when local_folder is a virtual bucket of another bucket or folder
-    (code "OtherBucket"), and VirtualBucketError when its .ebrains folder
-    is of a format this version does not know.
+    when local_folder is a virtual bucket of another bucket, folder or
+    environment (code "OtherBucket"), and VirtualBucketError when its
+    .ebrains folder is of a format this version does not know.
 
     A linked or unreadable local folder holds back all deletions, as a
     failed upload does: its files are missing from the listing, so the plan
@@ -220,9 +220,10 @@ def sync_to_bucket(
     emit = on_event or (lambda event: None)
     prefix = normalize_prefix(options.prefix)
 
-    # A virtual bucket of another bucket or folder would end up holding the
-    # objects of two, so the sync is refused before the bucket is listed. A
-    # dry run changes nothing, so it shows the plan with the refusal instead.
+    # A virtual bucket of another bucket, folder or environment would end up
+    # holding the objects of two, so the sync is refused before the bucket is
+    # listed. A dry run changes nothing, so it shows the plan with the
+    # refusal instead.
     bucket_info = read_bucket_info(local_folder)
     other_bucket = virtual_bucket_refusal(bucket_info, bucket, prefix)
     if other_bucket is not None and not options.dry_run:
@@ -395,9 +396,9 @@ def sync_from_bucket(
     plan is returned and nothing is changed. Raises SyncRefused, before
     anything is changed, when the planned deletions look like a mistake
     (see plan.deletion_refusal) or when local_folder is a virtual bucket
-    of another bucket or folder (code "OtherBucket"), VirtualBucketError
-    when its .ebrains folder is of a format this version does not know,
-    and NotADirectoryError when local_folder is a file.
+    of another bucket, folder or environment (code "OtherBucket"),
+    VirtualBucketError when its .ebrains folder is of a format this version
+    does not know, and NotADirectoryError when local_folder is a file.
 
     Every local file the sync replaces or deletes is one that the listing
     of local_folder found. Each object is downloaded into a temporary
@@ -426,9 +427,10 @@ def sync_from_bucket(
     if local_folder.exists() and not local_folder.is_dir():
         raise NotADirectoryError(f"{str(local_folder)!r} is a file. Give the path of a folder.")
 
-    # A virtual bucket of another bucket or folder would end up holding the
-    # objects of two, so the sync is refused before the bucket is listed. A
-    # dry run changes nothing, so it shows the plan with the refusal instead.
+    # A virtual bucket of another bucket, folder or environment would end up
+    # holding the objects of two, so the sync is refused before the bucket is
+    # listed. A dry run changes nothing, so it shows the plan with the
+    # refusal instead.
     bucket_info = read_bucket_info(local_folder)
     other_bucket = virtual_bucket_refusal(bucket_info, bucket, prefix)
     if other_bucket is not None and not options.dry_run:

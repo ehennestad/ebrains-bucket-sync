@@ -2,6 +2,16 @@
 
 The notable changes of each release. The GitHub release of a version carries the same text.
 
+## Unreleased
+
+### Fixed
+
+- A virtual bucket that the MATLAB toolbox made in the integration environment of EBRAINS is refused by `push`, `pull` and `browse`, before the bucket is listed. They compared such a folder with the production bucket of the same name, so a pull could delete the placeholders of objects that only the integration bucket has (https://github.com/ehennestad/ebrains-bucket-sync/pull/63).
+
+### Spec
+
+- `bucket.json` of a virtual bucket has an optional field `environment`, `prod` or `int`. A file without it stands for `prod`. A sync of a folder of another environment is refused with `OtherBucket`, and a browser refuses to open it (`spec/README.md#syncing-a-virtual-bucket`, `virtual-bucket.schema.json`, https://github.com/ehennestad/ebrains-bucket-sync/pull/63).
+
 ## 0.3.0 (2026-12-05)
 
 `push` and `pull` now show how far the listing of the bucket is and no longer end when one request of the listing fails, and on Windows an `--exclude` pattern reaches the command as it is typed. Existing commands keep working, except that on Windows the command no longer expands environment variables and wildcards in its arguments, as described under **Changed**.
